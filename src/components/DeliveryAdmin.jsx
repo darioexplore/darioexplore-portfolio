@@ -220,6 +220,21 @@ function GalleryEditor({ token, onBack }) {
     }
   }
 
+  async function replaceVideo(item, file) {
+    setUploads(u => [...u, { name: file.name, pct: 0 }])
+    try {
+      setUp(file.name, { pct: 0, note: 'Optimizing for instant playback…' })
+      const body = await faststart(file)
+      const sig = await api('POST', { action: 'signUpload', token, kind: 'video', name: file.name })
+      await uploadFile(sig, body, p => setUp(file.name, { pct: Math.round(p * 100) }))
+      await api('POST', { action: 'replaceItem', token, id: item.id, url: sig.url, name: file.name })
+      setUp(file.name, { pct: 100, done: true })
+      load()
+    } catch (e) {
+      setUp(file.name, { error: e.message || 'Failed' })
+    }
+  }
+
   async function onFiles(e) {
     const files = [...e.target.files]
     e.target.value = ''
@@ -294,6 +309,10 @@ function GalleryEditor({ token, onBack }) {
           {items.map(i => (
             <div key={i.id} className={s.row}>
               <span className={s.rowTitle}>{i.name}</span>
+              <label className={s.ghost} style={{ cursor: 'pointer' }}>
+                Replace file
+                <input type="file" accept="video/*" hidden onChange={e => { const f = e.target.files[0]; e.target.value = ''; if (f) replaceVideo(i, f) }} />
+              </label>
               <button className={s.ghost} onClick={() => act({ action: 'deleteItem', id: i.id }, `Delete ${i.name} and its file?`)}>Delete</button>
             </div>
           ))}

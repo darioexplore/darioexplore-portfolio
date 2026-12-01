@@ -93,6 +93,7 @@ function Player({ token, video, comments, setData, admin }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [loadError, setLoadError] = useState(false)
 
   const frame = frameOf(t, fps)
   const duration = meta?.duration || 0
@@ -239,7 +240,9 @@ function Player({ token, video, comments, setData, admin }) {
 
   const discardDraft = () => { setStrokes([]); setStamp(null); setDrawMode(false) }
 
-  const stageStyle = meta ? { width: `min(100%, calc(70vh * ${meta.w} / ${meta.h}))`, aspectRatio: `${meta.w} / ${meta.h}` } : undefined
+  const stageStyle = meta
+    ? { width: `min(100%, calc(70vh * ${meta.w} / ${meta.h}))`, aspectRatio: `${meta.w} / ${meta.h}` }
+    : { aspectRatio: '16 / 9', maxHeight: '70vh' }
 
   return (
     <>
@@ -256,6 +259,7 @@ function Player({ token, video, comments, setData, admin }) {
             onPause={() => { setPlaying(false); setT(vRef.current.currentTime) }}
             onSeeked={() => setT(vRef.current.currentTime)}
             onClick={togglePlay}
+            onError={() => setLoadError(true)}
             onContextMenu={e => e.preventDefault()}
             className={s.video}
           />
@@ -267,6 +271,11 @@ function Player({ token, video, comments, setData, admin }) {
             onPointerUp={onUp}
             onPointerCancel={onUp}
           />
+          {loadError && (
+            <div className={s.stageError}>
+              This video can't be played right now.<br />{admin ? 'Use “Replace file” above to upload it again. Comments are kept.' : 'Please ask Dario to re-upload it.'}
+            </div>
+          )}
           {shown && <div className={s.stageTag}>{shown.name} · {timecode(shown.t, fps)}</div>}
         </div>
 

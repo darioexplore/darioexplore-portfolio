@@ -105,6 +105,18 @@ export default async function handler(req, res) {
         return res.json(signUpload(token, b.kind, b.name))
       }
 
+      case 'replaceItem': {
+        const raw = await redis.hget(K.items(token), b.id)
+        if (!raw || !b.url) return res.status(404).json({ error: 'Not found' })
+        const old = parse(raw)
+        const item = { ...old, url: b.url, name: String(b.name || old.name).slice(0, 200) }
+        await redis.hset(K.items(token), { [item.id]: JSON.stringify(item) })
+        await deleteFiles([old.url])
+        const meta = await redis.get(K.gallery(token))
+        if (meta?.coverId === item.id) await redis.set(K.gallery(token), { ...meta, cover: item.url })
+        return res.json(item)
+      }
+
       case 'setCover': {
         const raw = await redis.hget(K.items(token), b.id)
         const meta = await redis.get(K.gallery(token))
