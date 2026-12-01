@@ -1,6 +1,6 @@
 // Admin endpoint for deliveries. Auth: "Authorization: Bearer <ADMIN_PASSWORD>".
 import { randomBytes, randomUUID } from 'node:crypto'
-import { redis, K, isAdmin, loadGallery, signUpload, deleteFiles, cleanDrawing, groupApprovals, approvalState } from '../_delivery.js'
+import { redis, K, isAdmin, loadGallery, signUpload, deleteFiles, cleanDrawing, groupApprovals, approvalState, isVideo, reelOf } from '../_delivery.js'
 
 const approverList = v => (Array.isArray(v) ? v : String(v || '').split(','))
   .map(n => String(n).trim().slice(0, 60)).filter(Boolean).slice(0, 10)
@@ -26,12 +26,29 @@ export default async function handler(req, res) {
           redis.scard(K.claimed(token)),
           redis.hlen(K.comments(token)),
         ])
-        let approval = null
-        if (meta?.type === 'video' && count > 0) {
+        let approval = null, photoCount = count, reelCount = 0
+        if (meta && count > 0) {
           const [itemsHash, okHash] = await Promise.all([redis.hgetall(K.items(token)), redis.hgetall(K.approvals(token))])
           const items = Object.values(itemsHash || {}).map(parse)
-          const latest = items.reduce((a, b) => ((b.version ?? 0) >= (a.version ?? 0) ? b : a), items[0])
-          approval = { version: latest.version ?? items.length, ...approvalState(groupApprovals(okHash)[latest.id], meta.approvers || []) }
+          const videos = items.filter(isVideo)
+          photoCount = items.length - videos.length
+          const reels = Object.values(videos.reduce((m, v) => ((m[reelOf(v)] ||= []).push(v), m), {}))
+          reelCount = reels.length
+          if (reels.length) {
+            const okByItem = groupApprovals(okHash)
+            const states = reels.map(versions => {
+              const latest = versions.reduce((a, b) => ((b.version ?? 0) >= (a.version ?? 0) ? b : a))
+              return { version: latest.version ?? versions.length, ...approvalState(okByItem[latest.id], meta.approvers || []) }
+            })
+            approval = {
+              ...states[0], // single-reel summary (older cards)
+              final: states.every(x => x.final),
+              approvedReels: states.filter(x => x.final).length,
+              reels: states.length,
+              count: states.reduce((n, x) => n + x.count, 0),
+              waiting: [...new Set(states.flatMap(x => x.waiting))],
+            }
+          }
         }
         if (!meta) return null
         let cover = meta.cover
@@ -40,7 +57,7 @@ export default async function handler(req, res) {
           const item = fields?.[1] && parse(fields[1])
           cover = item ? coverOf(item) : null
         }
-        return { ...meta, cover, count, claimedCount: claimed, commentCount: comments, approval }
+        return { ...meta, cover, count, photoCount, reelCount, claimedCount: claimed, commentCount: comments, approval }
       }))
       return res.json(list.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt))
     }
@@ -51,10 +68,10 @@ export default async function handler(req, res) {
 
     switch (b.action) {
       case 'create': {
-        if (!['photos', 'video'].includes(b.type)) return res.status(400).json({ error: 'type must be photos or video' })
+        const type = ['photos', 'video'].includes(b.type) ? b.type : 'project' // projects hold photos + reels
         const meta = {
           token: randomBytes(12).toString('base64url'),
-          type: b.type,
+          type,
           title: String(b.title || 'Untitled').slice(0, 120),
           client: String(b.client || '').slice(0, 120),
           email: String(b.email || '').trim().slice(0, 200),
@@ -84,16 +101,17 @@ export default async function handler(req, res) {
       case 'addItem': {
         if (!(await redis.exists(K.gallery(token)))) return res.status(404).json({ error: 'Not found' })
         const i = b.item ?? {}
-        let version
-        if (i.url) { // video: next version number
-          const existing = Object.values((await redis.hgetall(K.items(token))) || {}).map(parse)
-          version = existing.reduce((m, x, idx) => Math.max(m, x.version ?? idx + 1), 0) + 1
+        let version, reel
+        if (i.url) { // video: a new reel, or the next version of an existing reel
+          reel = String(i.reel || randomBytes(6).toString('base64url')).slice(0, 40)
+          const sameReel = Object.values((await redis.hgetall(K.items(token))) || {}).map(parse).filter(x => isVideo(x) && reelOf(x) === reel)
+          version = sameReel.reduce((m, x, idx) => Math.max(m, x.version ?? idx + 1), 0) + 1
         }
         const item = {
           id: randomUUID(),
           name: String(i.name || 'file').slice(0, 200),
           createdAt: Date.now(),
-          ...(version ? { version } : {}),
+          ...(version ? { version, reel } : {}),
           ...(i.url ? { url: i.url } : {}),
           ...(i.original ? { original: i.original, download: i.download || i.original, preview: i.preview, w: i.w, h: i.h } : {}),
         }

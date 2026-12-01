@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import s from './Delivery.module.css'
-import VideoReview from './VideoReview'
+import VideoReview, { reelsOf, approvalState } from './VideoReview'
 
 export default function Delivery({ token }) {
   const [data, setData] = useState(null)
@@ -40,10 +40,40 @@ export default function Delivery({ token }) {
         </header>
       )}
       <div id="gallery" />
-      {data.type === 'photos'
-        ? <PhotoGallery token={token} data={data} setData={setData} />
-        : <VideoReview token={token} data={data} setData={setData} />}
+      <Sections token={token} data={data} setData={setData} />
     </div>
+  )
+}
+
+/* ─────────────────────── Photos + reels ─────────────────────── */
+
+function Sections({ token, data, setData }) {
+  const photos = data.photos ?? (data.type === 'photos' ? data.items : [])
+  const reels = reelsOf(data.videos ?? (data.type === 'video' ? data.items : []))
+  const sections = [
+    ...(photos.length ? [{ id: 'photos', label: `Photos · ${photos.length}` }] : []),
+    ...reels.map(r => ({ id: r.id, reel: r, label: r.name, done: approvalState(data.approvals?.[r.latest.id], data.approvers).final })),
+  ]
+  const [tab, setTab] = useState(null)
+  const current = sections.find(x => x.id === tab) || sections[0]
+  if (!current) return <p className={s.center}>Your files will appear here soon.</p>
+
+  return (
+    <>
+      {sections.length > 1 && (
+        <nav className={s.sectionTabs} aria-label="Deliverables">
+          {sections.map(x => (
+            <button key={x.id} className={`${s.sectionTab} ${x === current ? s.sectionTabOn : ''}`} onClick={() => setTab(x.id)} aria-current={x === current}>
+              {x.reel && <span className={s.sectionKind}>{x.done ? '✓ Reel' : 'Reel'}</span>}
+              {x.label}
+            </button>
+          ))}
+        </nav>
+      )}
+      {current.id === 'photos'
+        ? <PhotoGallery token={token} data={{ ...data, items: photos }} setData={setData} />
+        : <VideoReview key={current.id} token={token} data={{ ...data, items: current.reel.versions }} setData={setData} />}
+    </>
   )
 }
 
@@ -111,7 +141,7 @@ function PhotoGallery({ token, data, setData }) {
       if (!r.ok) { setMsg(json.error || 'Something went wrong.'); return }
       setData(json)
       setSelected(new Set())
-      triggerDownloads(json.items.filter(i => ids.includes(i.id)))
+      triggerDownloads((json.photos ?? json.items).filter(i => ids.includes(i.id)))
     } finally {
       setBusy(false)
     }

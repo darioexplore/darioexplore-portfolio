@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { uploadFile } from '../utils/r2upload'
 import s from './Delivery.module.css'
-import VideoReview from './VideoReview'
+import VideoReview, { reelsOf, approvalState } from './VideoReview'
 
 const SESSION_KEY = 'dv_admin_pw' // shared with /links/admin
 const PREVIEW_PX = 2000
@@ -95,28 +95,31 @@ export default function DeliveryAdmin() {
       {msg && <p className={s.err}>{msg}</p>}
 
       <div className={s.adminList}>
-        <div className={s.eyebrow}>Deliveries ({list.length})</div>
-        {list.length === 0 && <p className={s.muted}>No deliveries yet.</p>}
+        <div className={s.eyebrow}>Projects ({list.length})</div>
+        {list.length === 0 && <p className={s.muted}>No projects yet.</p>}
         <div className={s.cards}>
           {list.map(g => (
             <article key={g.token} className={s.card}>
               <button className={s.cardCover} onClick={() => setOpenToken(g.token)} aria-label={`Open ${g.title}`}>
                 {g.cover
-                  ? (g.type === 'photos'
-                    ? <img src={g.cover} alt="" loading="lazy" />
-                    : <video src={`${g.cover}#t=1`} preload="metadata" muted playsInline />)
+                  ? (/\/video\/|\.(mp4|mov|m4v|webm)(\?|$)/i.test(g.cover)
+                    ? <video src={`${g.cover}#t=1`} preload="metadata" muted playsInline />
+                    : <img src={g.cover} alt="" loading="lazy" />)
                   : <span className={s.cardEmpty}>No files yet</span>}
-                <span className={s.cardType}>{g.type === 'photos' ? 'Photos' : 'Video'}</span>
+                <span className={s.cardType}>{g.type === 'photos' ? 'Photos' : g.type === 'video' ? 'Video' : 'Project'}</span>
               </button>
               <div className={s.cardBody}>
                 <button className={s.cardTitle} onClick={() => setOpenToken(g.token)}>{g.title}</button>
                 <div className={s.muted}>
                   {g.client && <>{g.client} · </>}
-                  {g.count} file{g.count !== 1 ? 's' : ''}
-                  {g.type === 'photos' && ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`}
-                  {g.type === 'video' && ` · ${g.commentCount} comment${g.commentCount !== 1 ? 's' : ''}`}
-                  {g.approval?.final && <span className={s.okText}> · ✓ V{g.approval.version} approved</span>}
-                  {g.approval && !g.approval.final && g.approval.count > 0 && <span className={s.okText}> · {g.approval.count} approval{g.approval.count > 1 ? 's' : ''}{g.approval.waiting.length ? `, waiting for ${g.approval.waiting.join(', ')}` : ''}</span>}
+                  {[
+                    g.photoCount ? `${g.photoCount} photo${g.photoCount !== 1 ? 's' : ''}` : null,
+                    g.reelCount ? `${g.reelCount} reel${g.reelCount !== 1 ? 's' : ''}` : null,
+                  ].filter(Boolean).join(' · ') || 'Empty'}
+                  {g.photoCount > 0 && ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`}
+                  {g.commentCount > 0 && ` · ${g.commentCount} comment${g.commentCount !== 1 ? 's' : ''}`}
+                  {g.approval?.final && <span className={s.okText}> · ✓ {g.approval.reels > 1 ? 'All reels approved' : `V${g.approval.version} approved`}</span>}
+                  {g.approval && !g.approval.final && g.approval.count > 0 && <span className={s.okText}> · {g.approval.reels > 1 ? `${g.approval.approvedReels}/${g.approval.reels} reels approved` : `${g.approval.count} approval${g.approval.count > 1 ? 's' : ''}`}{g.approval.waiting.length ? `, waiting for ${g.approval.waiting.join(', ')}` : ''}</span>}
                 </div>
                 <div className={s.cardActions}>
                   <CopyLink token={g.token} />
@@ -142,52 +145,43 @@ function CopyLink({ token }) {
 }
 
 function CreateForm({ onCreated }) {
-  const [type, setType] = useState('photos')
   const [title, setTitle] = useState('')
   const [client, setClient] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [approvers, setApprovers] = useState('')
-  const [limit, setLimit] = useState(10)
+  const [limit, setLimit] = useState(0)
   const [err, setErr] = useState('')
 
   async function submit(e) {
     e.preventDefault()
     try {
-      const g = await api('POST', { action: 'create', type, title, client, email, phone, approvers: type === 'video' ? approvers : '', limit: type === 'photos' ? limit : 0 })
-      setTitle(''); setClient('')
+      const g = await api('POST', { action: 'create', title, client, email, phone, approvers, limit })
+      setTitle(''); setClient(''); setEmail(''); setPhone(''); setApprovers('')
       onCreated(g)
     } catch (e) { setErr(e.message) }
   }
 
   return (
     <form className={s.createForm} onSubmit={submit}>
-      <div className={s.eyebrow}>New delivery</div>
-      <div className={s.segment} role="radiogroup" aria-label="Delivery type">
-        {['photos', 'video'].map(t => (
-          <button type="button" key={t} role="radio" aria-checked={type === t} className={type === t ? s.cta : s.ghost} onClick={() => setType(t)}>
-            {t === 'photos' ? 'Photo gallery' : 'Video review'}
-          </button>
-        ))}
-      </div>
-      <input className={s.input} placeholder="Title (e.g. Fairmont Udaipur — Stills)" value={title} onChange={e => setTitle(e.target.value)} required aria-label="Title" />
+      <div className={s.eyebrow}>New project</div>
+      <p className={s.muted} style={{ margin: 0 }}>Add photos, reels, or both, after creating it.</p>
+      <input className={s.input} placeholder="Title (e.g. Kimpton Hong Kong)" value={title} onChange={e => setTitle(e.target.value)} required aria-label="Title" />
       <input className={s.input} placeholder="Client name" value={client} onChange={e => setClient(e.target.value)} aria-label="Client name" />
       <div className={s.formRow} style={{ justifyContent: 'stretch' }}>
         <input className={s.input} type="email" placeholder="Client email (for notifications)" value={email} onChange={e => setEmail(e.target.value)} aria-label="Client email" />
         <input className={s.input} type="tel" placeholder="WhatsApp number, e.g. +62…" value={phone} onChange={e => setPhone(e.target.value)} aria-label="Client WhatsApp number" />
       </div>
-      {type === 'video' && (
-        <label className={s.fieldLabel}>
-          Who must approve? (optional, comma-separated, e.g. Mark Chen, Sara Lim)
-          <input className={s.input} value={approvers} onChange={e => setApprovers(e.target.value)} placeholder="Leave empty: any one approval counts" />
-        </label>
-      )}
-      {type === 'photos' && (
-        <label className={s.fieldLabel}>
-          Max photos client can download (0 = unlimited)
+      <div className={s.formRow} style={{ justifyContent: 'stretch', alignItems: 'flex-end' }}>
+        <label className={s.fieldLabel} style={{ flex: 1 }}>
+          Photo download limit (0 = unlimited)
           <input className={s.input} type="number" min="0" value={limit} onChange={e => setLimit(e.target.value)} />
         </label>
-      )}
+        <label className={s.fieldLabel} style={{ flex: 2 }}>
+          Who must approve reels? (optional, comma-separated)
+          <input className={s.input} value={approvers} onChange={e => setApprovers(e.target.value)} placeholder="Empty: any one approval counts" />
+        </label>
+      </div>
       <div className={s.formRow}>
         {err && <span className={s.err}>{err}</span>}
         <button className={s.cta}>Create →</button>
@@ -199,7 +193,7 @@ function CreateForm({ onCreated }) {
 function GalleryEditor({ token, onBack }) {
   const [g, setG] = useState(null)
   const [uploads, setUploads] = useState([]) // {name, pct, error}
-  const [notify, setNotify] = useState(null) // { version } after a new video version
+  const [notify, setNotify] = useState(null) // { reelName, version } or {} for a general update
   const [err, setErr] = useState('')
 
   const load = useCallback(() => api('GET', null, `?token=${token}`).then(d => { setG(d); return d }).catch(e => setErr(e.message)), [token])
@@ -209,10 +203,11 @@ function GalleryEditor({ token, onBack }) {
 
   const { meta, items, claimed, comments } = g
   const claimedSet = new Set(claimed)
-  const isPhotos = meta.type === 'photos'
-  const nextVersion = items.reduce((m, x, idx) => Math.max(m, x.version ?? idx + 1), 0) + 1
+  const photos = items.filter(i => !i.url)
+  const reels = reelsOf(items.filter(i => i.url))
 
   const setUp = (name, patch) => setUploads(u => u.map(x => (x.name === name ? { ...x, ...patch } : x)))
+  const sign = (kind, name) => api('POST', { action: 'signUpload', token, kind, name })
 
   // Heavy camera files → light 1080p review copy (shows conversion progress in the upload list).
   const prepareForUpload = file => {
@@ -220,32 +215,48 @@ function GalleryEditor({ token, onBack }) {
     return import('../utils/reviewCopy').then(({ prepareVideo }) => prepareVideo(file, p => setUp(file.name, { pct: 0, note: `Converting for smooth playback ${Math.round(p * 100)}%` })))
   }
 
-  async function uploadOne(file) {
-    const sign = (kind, name) => api('POST', { action: 'signUpload', token, kind, name })
-    try {
-      if (isPhotos) {
-        const [origSig, prevSig] = await Promise.all([sign('orig', file.name), sign('prev', file.name.replace(/\.\w+$/, '') + '.jpg')])
-        const origP = uploadFile(origSig, file, p => setUp(file.name, { pct: Math.round(p * 95) }))
-        const prevP = makePreview(file).then(({ blob, w, h }) => uploadFile(prevSig, blob).then(() => ({ w, h })))
-        const [, { w, h }] = await Promise.all([origP, prevP])
-        await api('POST', { action: 'addItem', token, item: { name: file.name, original: origSig.url, download: `${origSig.url}?download=1`, preview: prevSig.url, w, h } })
-      } else {
-        const { blob, name } = await prepareForUpload(file)
-        const sig = await sign('video', name)
-        await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round(p * 100), note: null }))
-        await api('POST', { action: 'addItem', token, item: { name, url: sig.url } })
+  async function uploadPhoto(file) {
+    const [origSig, prevSig] = await Promise.all([sign('orig', file.name), sign('prev', file.name.replace(/\.\w+$/, '') + '.jpg')])
+    const origP = uploadFile(origSig, file, p => setUp(file.name, { pct: Math.round(p * 95) }))
+    const prevP = makePreview(file).then(({ blob, w, h }) => uploadFile(prevSig, blob).then(() => ({ w, h })))
+    const [, { w, h }] = await Promise.all([origP, prevP])
+    await api('POST', { action: 'addItem', token, item: { name: file.name, original: origSig.url, download: `${origSig.url}?download=1`, preview: prevSig.url, w, h } })
+  }
+
+  async function uploadVideo(file, reel) {
+    const { blob, name } = await prepareForUpload(file)
+    const sig = await sign('video', name)
+    await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round(p * 100), note: null }))
+    return api('POST', { action: 'addItem', token, item: { name, url: sig.url, reel } })
+  }
+
+  // kind: 'photos' | 'reels' (each file = new reel) | 'version' (reel given)
+  async function upload(files, kind, reel) {
+    files = [...files]
+    setUploads(u => [...u, ...files.map(f => ({ name: f.name, pct: 0 }))])
+    let added
+    const queue = [...files]
+    await Promise.all(Array.from({ length: Math.min(kind === 'photos' ? 3 : 1, queue.length) }, async () => {
+      while (queue.length) {
+        const file = queue.shift()
+        try {
+          if (kind === 'photos') await uploadPhoto(file)
+          else added = await uploadVideo(file, reel)
+          setUp(file.name, { pct: 100, done: true })
+        } catch (e) {
+          setUp(file.name, { error: e.message || 'Failed' })
+        }
       }
-      setUp(file.name, { pct: 100, done: true })
-    } catch (e) {
-      setUp(file.name, { error: e.message || 'Failed' })
-    }
+    }))
+    await load()
+    if (kind === 'version' && added) setNotify({ reelName: reels.find(r => r.id === reel)?.name, version: added.version })
   }
 
   async function replaceVideo(item, file) {
     setUploads(u => [...u, { name: file.name, pct: 0 }])
     try {
       const { blob, name } = await prepareForUpload(file)
-      const sig = await api('POST', { action: 'signUpload', token, kind: 'video', name })
+      const sig = await sign('video', name)
       await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round(p * 100), note: null }))
       await api('POST', { action: 'replaceItem', token, id: item.id, url: sig.url, name })
       setUp(file.name, { pct: 100, done: true })
@@ -253,19 +264,6 @@ function GalleryEditor({ token, onBack }) {
     } catch (e) {
       setUp(file.name, { error: e.message || 'Failed' })
     }
-  }
-
-  async function onFiles(e) {
-    const files = [...e.target.files]
-    e.target.value = ''
-    setUploads(u => [...u, ...files.map(f => ({ name: f.name, pct: 0 }))])
-    // 3 at a time
-    const queue = [...files]
-    await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
-      while (queue.length) await uploadOne(queue.shift())
-    }))
-    const fresh = await load()
-    if (!isPhotos && fresh?.items?.length > 1) setNotify({ version: fresh.items.length })
   }
 
   const act = async (body, confirmText) => {
@@ -276,58 +274,55 @@ function GalleryEditor({ token, onBack }) {
   async function saveMeta(e) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    await act({ action: 'update', title: f.get('title'), client: f.get('client'), email: f.get('email'), phone: f.get('phone'), ...(isPhotos ? {} : { approvers: f.get('approvers') }), limit: f.get('limit') ?? 0 })
+    await act({ action: 'update', title: f.get('title'), client: f.get('client'), email: f.get('email'), phone: f.get('phone'), approvers: f.get('approvers'), limit: f.get('limit') ?? 0 })
   }
+
+  const filePicker = (label, { accept, multiple, onPick, big }) => (
+    <label className={big ? s.drop : s.ghost} style={big ? undefined : { cursor: 'pointer' }}>
+      <input type="file" accept={accept} multiple={multiple} hidden onChange={e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) onPick(f) }} />
+      {label}
+    </label>
+  )
 
   return (
     <div className={s.page}>
       <header className={s.adminHead}>
         <button className={s.linkBtn} onClick={onBack}>← All deliveries</button>
         <div className={s.formRow}>
-          <button className={s.ghost} onClick={() => setNotify({ version: isPhotos ? null : items.length })}>Notify client</button>
+          <button className={s.ghost} onClick={() => setNotify({})}>Notify client</button>
           <a className={s.ghost} href={`/delivery/${token}`} target="_blank" rel="noopener noreferrer">Open client view ↗</a>
           <CopyLink token={token} />
         </div>
       </header>
 
-      {notify && <NotifyPanel meta={meta} token={token} version={notify.version} people={g.people || []} onClose={() => setNotify(null)} />}
+      {notify && <NotifyPanel meta={meta} token={token} {...notify} hasPhotos={photos.length > 0} reelCount={reels.length} people={g.people || []} onClose={() => setNotify(null)} />}
 
       <form className={s.createForm} onSubmit={saveMeta} key={[meta.title, meta.client, meta.limit, meta.email, meta.phone, (meta.approvers || []).join()].join('|')}>
-        <div className={s.eyebrow}>{isPhotos ? 'Photo gallery' : 'Video review'} · {linkFor(token)}</div>
+        <div className={s.eyebrow}>Project · {linkFor(token)}</div>
         <input className={s.input} name="title" defaultValue={meta.title} aria-label="Title" />
         <input className={s.input} name="client" defaultValue={meta.client} placeholder="Client name" aria-label="Client name" />
         <div className={s.formRow} style={{ justifyContent: 'stretch' }}>
           <input className={s.input} name="email" type="email" defaultValue={meta.email} placeholder="Client email" aria-label="Client email" />
           <input className={s.input} name="phone" type="tel" defaultValue={meta.phone} placeholder="WhatsApp, e.g. +62…" aria-label="Client WhatsApp number" />
         </div>
-        {!isPhotos && (
-          <label className={s.fieldLabel}>
-            Who must approve? (comma-separated · empty = any one approval counts)
-            <input className={s.input} name="approvers" defaultValue={(meta.approvers || []).join(', ')} placeholder="e.g. Mark Chen, Sara Lim" />
-          </label>
-        )}
-        {isPhotos && (
-          <label className={s.fieldLabel}>
-            Download limit (0 = unlimited) · {claimed.length} used
+        <div className={s.formRow} style={{ justifyContent: 'stretch', alignItems: 'flex-end' }}>
+          <label className={s.fieldLabel} style={{ flex: 1 }}>
+            Photo download limit (0 = unlimited) · {claimed.length} used
             <input className={s.input} name="limit" type="number" min="0" defaultValue={meta.limit} />
           </label>
-        )}
+          <label className={s.fieldLabel} style={{ flex: 2 }}>
+            Who must approve reels? (comma-separated · empty = any one approval)
+            <input className={s.input} name="approvers" defaultValue={(meta.approvers || []).join(', ')} placeholder="e.g. Mark Chen, Sara Lim" />
+          </label>
+        </div>
         <div className={s.formRow}>
           {err && <span className={s.err}>{err}</span>}
           <button className={s.cta}>Save</button>
         </div>
       </form>
 
-      <section className={s.adminList}>
-        <label className={s.drop}>
-          <input type="file" multiple={isPhotos} accept={isPhotos ? 'image/jpeg,image/png,image/webp' : 'video/*'} onChange={onFiles} hidden />
-          {isPhotos
-            ? '+ Upload photos (JPEG / PNG)'
-            : items.length === 0
-              ? '+ Upload video (V1)'
-              : `+ Upload new version V${nextVersion} with fixes · V1${items.length > 1 ? `–V${nextVersion - 1}` : ''} stay${items.length > 1 ? '' : 's'} available`}
-        </label>
-        {uploads.length > 0 && (
+      {uploads.length > 0 && (
+        <section className={s.adminList}>
           <div className={s.uploads}>
             {uploads.map(u => (
               <div key={u.name} className={s.uploadRow}>
@@ -337,43 +332,36 @@ function GalleryEditor({ token, onBack }) {
             ))}
             <button className={s.linkBtn} onClick={() => setUploads(u => u.filter(x => !x.done))}>Clear finished</button>
           </div>
-        )}
-      </section>
-
-      {isPhotos ? (
-        <PhotoManager token={token} meta={meta} items={items} claimedSet={claimedSet} act={act} />
-      ) : (
-        <section className={s.adminList}>
-          {items.map((i, idx) => (
-            <div key={i.id} className={s.row}>
-              <span className={s.rowTitle}><b className={s.rowType}>V{i.version ?? idx + 1}</b> {i.name}{idx === items.length - 1 && items.length > 1 && <span className={s.muted}> · latest</span>}</span>
-              <label className={s.ghost} style={{ cursor: 'pointer' }}>
-                Replace this file
-                <input type="file" accept="video/*" hidden onChange={e => { const f = e.target.files[0]; e.target.value = ''; if (f) replaceVideo(i, f) }} />
-              </label>
-              <button className={s.ghost} onClick={() => act({ action: 'deleteItem', id: i.id }, `Delete ${i.name} and its file?`)}>Delete</button>
-            </div>
-          ))}
-          {items.length > 0 && (
-            <VideoReview
-              token={token}
-              onReply={(parent, text) => api('POST', { action: 'reply', token, parentId: parent.id, text })}
-              onComment={payload => api('POST', { action: 'comment', token, ...payload })}
-              onUnapprove={(itemId, key) => api('POST', { action: 'unapprove', token, itemId, key })}
-              data={{ items, comments }}
-              setData={updater => setG(prev => ({ ...prev, ...updater({ items: prev.items, comments: prev.comments }) }))}
-              admin={c => (
-                <div className={s.formRow} style={{ justifyContent: 'flex-start', marginTop: 8 }}>
-                  <button className={s.linkBtn} onClick={() => act({ action: 'resolveComment', id: c.id, resolved: !c.resolved })}>{c.resolved ? 'Reopen' : 'Resolve'}</button>
-                  <button className={s.linkBtn} onClick={() => act({ action: 'deleteComment', id: c.id }, 'Delete comment?')}>Delete</button>
-                </div>
-              )}
-            />
-          )}
         </section>
       )}
 
-      {!isPhotos && (g.people || []).length > 0 && (
+      {/* ── Photos ── */}
+      <section className={s.adminList}>
+        <h2 className={s.sectionHead}>Photos <span className={s.muted}>{photos.length}</span></h2>
+        {filePicker('+ Upload photos (JPEG / PNG)', { accept: 'image/jpeg,image/png,image/webp', multiple: true, big: true, onPick: f => upload(f, 'photos') })}
+      </section>
+      {photos.length > 0 && <PhotoManager token={token} meta={meta} items={photos} claimedSet={claimedSet} act={act} />}
+
+      {/* ── Reels ── */}
+      <section className={s.adminList}>
+        <h2 className={s.sectionHead}>Reels <span className={s.muted}>{reels.length}</span></h2>
+        {filePicker('+ Upload new reel(s) · each file becomes its own reel', { accept: 'video/*', multiple: true, big: true, onPick: f => upload(f, 'reels') })}
+        {reels.map(r => (
+          <ReelAdmin
+            key={r.id}
+            reel={r}
+            token={token}
+            g={g}
+            setG={setG}
+            act={act}
+            filePicker={filePicker}
+            onNewVersion={f => upload(f.slice(0, 1), 'version', r.id)}
+            onReplace={replaceVideo}
+          />
+        ))}
+      </section>
+
+      {(g.people || []).length > 0 && (
         <section className={s.adminList}>
           <div className={s.eyebrow}>People who took part ({g.people.length})</div>
           {g.people.map(p => (
@@ -389,9 +377,57 @@ function GalleryEditor({ token, onBack }) {
         <button className={s.ghost} onClick={async () => {
           if (!confirm(`Permanently delete "${meta.title}" and all its files? This cannot be undone.`)) return
           await api('POST', { action: 'deleteGallery', token }); onBack()
-        }}>Delete delivery</button>
+        }}>Delete project</button>
       </section>
     </div>
+  )
+}
+
+function ReelAdmin({ reel, token, g, setG, act, filePicker, onNewVersion, onReplace }) {
+  const [open, setOpen] = useState(false)
+  const next = (reel.latest.version ?? reel.versions.length) + 1
+  const st = approvalState(g.approvals?.[reel.latest.id], g.meta.approvers || [])
+  const reelComments = g.comments.filter(c => reel.versions.some(v => v.id === c.itemId) && !c.parentId)
+
+  return (
+    <article className={s.reelCard}>
+      <div className={s.reelHead}>
+        <div>
+          <div className={s.reelName}>{reel.name}</div>
+          <div className={s.muted}>
+            {reel.versions.length} version{reel.versions.length > 1 ? 's' : ''} · {reelComments.length} comment{reelComments.length !== 1 ? 's' : ''}
+            {st.final ? <span className={s.okText}> · ✓ V{reel.latest.version ?? reel.versions.length} approved</span> : st.count > 0 && <span className={s.okText}> · {st.count} approval{st.count > 1 ? 's' : ''}{st.waiting.length ? `, waiting for ${st.waiting.join(', ')}` : ''}</span>}
+          </div>
+        </div>
+        <div className={s.formRow}>
+          {filePicker(`+ Upload V${next} with fixes`, { accept: 'video/*', onPick: onNewVersion })}
+          <button className={open ? s.cta : s.ghost} onClick={() => setOpen(o => !o)}>{open ? 'Close review' : 'Open review'}</button>
+        </div>
+      </div>
+      {reel.versions.map((v, idx) => (
+        <div key={v.id} className={s.row}>
+          <span className={s.rowTitle}><b className={s.rowType}>V{v.version ?? idx + 1}</b> {v.name}{v === reel.latest && reel.versions.length > 1 && <span className={s.muted}> · latest</span>}</span>
+          {filePicker('Replace this file', { accept: 'video/*', onPick: f => onReplace(v, f[0]) })}
+          <button className={s.ghost} onClick={() => act({ action: 'deleteItem', id: v.id }, `Delete ${v.name}? Its comments stay hidden with it.`)}>Delete</button>
+        </div>
+      ))}
+      {open && (
+        <VideoReview
+          token={token}
+          onReply={(parent, text) => api('POST', { action: 'reply', token, parentId: parent.id, text })}
+          onComment={payload => api('POST', { action: 'comment', token, ...payload })}
+          onUnapprove={(itemId, key) => api('POST', { action: 'unapprove', token, itemId, key })}
+          data={{ items: reel.versions, comments: g.comments, approvals: g.approvals, approvers: g.meta.approvers || [] }}
+          setData={updater => setG(prev => ({ ...prev, ...updater({ items: reel.versions, comments: prev.comments, approvals: prev.approvals, approvers: prev.meta.approvers || [] }) }))}
+          admin={c => (
+            <div className={s.formRow} style={{ justifyContent: 'flex-start', marginTop: 8 }}>
+              <button className={s.linkBtn} onClick={() => act({ action: 'resolveComment', id: c.id, resolved: !c.resolved })}>{c.resolved ? 'Reopen' : 'Resolve'}</button>
+              <button className={s.linkBtn} onClick={() => act({ action: 'deleteComment', id: c.id }, 'Delete comment?')}>Delete</button>
+            </div>
+          )}
+        />
+      )}
+    </article>
   )
 }
 
@@ -472,16 +508,20 @@ function PhotoManager({ token, meta, items, claimedSet, act }) {
   )
 }
 
-function NotifyPanel({ meta, token, version, people, onClose }) {
+function NotifyPanel({ meta, token, reelName, version, hasPhotos, reelCount, people, onClose }) {
   const everyone = [...new Set([meta.email, ...people.map(p => p.email)].filter(Boolean))]
   const link = linkFor(token)
   const hi = meta.client ? `Hi ${meta.client},` : 'Hi,'
-  const what = meta.type === 'video'
-    ? (version > 1 ? `Version ${version} of "${meta.title}" is ready with your changes.` : `"${meta.title}" is ready for your review.`)
-    : `Your photos from "${meta.title}" are ready.`
-  const action = meta.type === 'video' ? 'You can watch it and leave comments here:' : 'You can view and download them here:'
+  const what = version > 1
+    ? `Version ${version} of "${reelName || meta.title}" is ready with your changes.`
+    : hasPhotos && reelCount
+      ? `Your photos and ${reelCount === 1 ? 'reel' : 'reels'} from "${meta.title}" are ready.`
+      : hasPhotos ? `Your photos from "${meta.title}" are ready.` : `"${meta.title}" is ready for your review.`
+  const action = version > 1 || !hasPhotos
+    ? 'You can watch it and leave comments here:'
+    : reelCount ? 'You can download the photos and review the reels here:' : 'You can view and download them here:'
   const body = `${hi}\n\n${what}\n${action}\n${link}\n\nThanks,\nDario`
-  const subject = meta.type === 'video' && version > 1 ? `${meta.title}: version ${version} ready` : `${meta.title}: ready for you`
+  const subject = version > 1 ? `${reelName || meta.title}: version ${version} ready` : `${meta.title}: ready for you`
   const [copied, setCopied] = useState(false)
   const phone = (meta.phone || '').replace(/[^\d]/g, '')
 

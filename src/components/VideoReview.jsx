@@ -64,6 +64,20 @@ export function approvalState(list, approvers = []) {
   return { final: approvers.length ? waiting.length === 0 : list.length > 0, waiting, count: list.length }
 }
 
+// Group video files into reels (each reel = its versions, oldest first).
+export function reelsOf(videos = []) {
+  const map = new Map()
+  for (const v of videos) {
+    const id = v.reel || 'main'
+    if (!map.has(id)) map.set(id, [])
+    map.get(id).push(v)
+  }
+  return [...map].map(([id, versions]) => {
+    versions.sort((a, b) => (a.version ?? 0) - (b.version ?? 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0))
+    return { id, versions, latest: versions[versions.length - 1], name: versions[0].name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' ') }
+  })
+}
+
 const vLabel = (v, idx) => `V${v.version ?? idx + 1}`
 
 // onReply(parent, text, name) → saved reply; admin passes its own (posts as Dario).

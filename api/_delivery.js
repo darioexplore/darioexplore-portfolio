@@ -67,22 +67,29 @@ export async function loadGallery(token) {
 // What a client is allowed to see: full-res URLs only for already-claimed photos.
 // ponytail: originals are public blobs behind unguessable random-suffix URLs that are
 // never sent before a claim. Upgrade path: private Blob store + presigned GET URLs.
+export const isVideo = i => !!i.url
+export const reelOf = i => i.reel || 'main' // videos uploaded before reels existed form one reel
+
 export function publicView({ meta, items, claimed, comments, approvals }) {
   const claimedSet = new Set(claimed)
+  const photos = items.filter(i => !isVideo(i)).map(i => ({
+    id: i.id, name: i.name, preview: i.preview, w: i.w, h: i.h,
+    ...(claimedSet.has(i.id) ? { download: i.download } : {}),
+  }))
+  const videos = items.filter(isVideo).map(i => ({ id: i.id, name: i.name, url: i.url, reel: reelOf(i), version: i.version, createdAt: i.createdAt }))
   return {
     type: meta.type,
     title: meta.title,
     client: meta.client,
     limit: meta.limit,
-    cover: meta.type === 'photos' ? meta.cover || items[0]?.preview || null : null,
+    cover: meta.cover && !items.some(i => i.id === meta.coverId && isVideo(i)) ? meta.cover : photos[0]?.preview || null,
     claimed,
-    items: items.map(i => meta.type === 'photos'
-      ? { id: i.id, name: i.name, preview: i.preview, w: i.w, h: i.h,
-          ...(claimedSet.has(i.id) ? { download: i.download } : {}) }
-      : { id: i.id, name: i.name, url: i.url, version: i.version, createdAt: i.createdAt }),
-    comments: meta.type === 'video' ? comments : [],
-    approvals: meta.type === 'video' ? approvals : {},
-    approvers: meta.type === 'video' ? meta.approvers || [] : [],
+    photos,
+    videos,
+    items: photos, // older client bundles read `items` for photo galleries
+    comments,
+    approvals,
+    approvers: meta.approvers || [],
   }
 }
 

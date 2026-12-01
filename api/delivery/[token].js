@@ -1,6 +1,6 @@
 // Public client endpoint: view gallery, claim photos, leave video comments.
 import { randomUUID } from 'node:crypto'
-import { redis, K, loadGallery, publicView, CLAIM_LUA, cleanDrawing, nameKey, rememberPerson, groupApprovals, approvalState, notifyDario } from '../_delivery.js'
+import { redis, K, loadGallery, publicView, isVideo, CLAIM_LUA, cleanDrawing, nameKey, rememberPerson, groupApprovals, approvalState, notifyDario } from '../_delivery.js'
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
@@ -14,8 +14,7 @@ export default async function handler(req, res) {
   const { action } = req.body ?? {}
 
   if (action === 'claim') {
-    if (g.meta.type !== 'photos') return res.status(400).json({ error: 'Not a photo gallery' })
-    const valid = new Set(g.items.map(i => i.id))
+    const valid = new Set(g.items.filter(i => !isVideo(i)).map(i => i.id))
     const ids = [...new Set(req.body.ids ?? [])].filter(id => valid.has(id))
     if (!ids.length) return res.status(400).json({ error: 'No photos selected' })
     const limit = g.meta.limit > 0 ? g.meta.limit : 1e9
@@ -27,7 +26,6 @@ export default async function handler(req, res) {
   }
 
   if (action === 'comment') {
-    if (g.meta.type !== 'video') return res.status(400).json({ error: 'Not a video review' })
     const { name, text, drawing, parentId } = req.body
     let { itemId, t } = req.body
     if (parentId) { // reply: inherits video + timestamp from the comment it answers
@@ -35,7 +33,7 @@ export default async function handler(req, res) {
       if (!parent) return res.status(400).json({ error: 'Comment not found' })
       itemId = parent.itemId; t = parent.t
     }
-    if (!g.items.some(i => i.id === itemId)) return res.status(400).json({ error: 'Unknown video' })
+    if (!g.items.some(i => i.id === itemId && isVideo(i))) return res.status(400).json({ error: 'Unknown video' })
     const clean = s => String(s ?? '').trim()
     if (!clean(text) || clean(text).length > 2000) return res.status(400).json({ error: 'Comment must be 1–2000 characters' })
     const comment = {
@@ -55,10 +53,9 @@ export default async function handler(req, res) {
   }
 
   if (action === 'approve') {
-    if (g.meta.type !== 'video') return res.status(400).json({ error: 'Not a video review' })
     const { itemId } = req.body
     const name = String(req.body.name ?? '').trim().slice(0, 60)
-    if (!g.items.some(i => i.id === itemId)) return res.status(400).json({ error: 'Unknown video' })
+    if (!g.items.some(i => i.id === itemId && isVideo(i))) return res.status(400).json({ error: 'Unknown video' })
     if (!name) return res.status(400).json({ error: 'Please add your name to approve' })
     const key = `${itemId}:${nameKey(name)}`
     const approval = { itemId, name, at: Date.now() }
