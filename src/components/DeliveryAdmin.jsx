@@ -183,16 +183,19 @@ function GalleryEditor({ token, onBack }) {
       access: 'public',
       handleUploadUrl: '/api/delivery/upload',
       clientPayload: getPw(),
-      multipart: file.size > 50 * 1024 * 1024,
+      multipart: file.size > 5 * 1024 * 1024, // parallel chunks: much faster on long-distance links
       ...extra,
     })
     try {
       if (isPhotos) {
-        const { blob, w, h } = await makePreview(file)
-        const orig = await upload(`${base}/orig/${safeName(file.name)}`, file, opts({
-          onUploadProgress: p => setUp(file.name, { pct: Math.round(p.percentage * 0.9) }),
+        const origP = upload(`${base}/orig/${safeName(file.name)}`, file, opts({
+          onUploadProgress: p => setUp(file.name, { pct: Math.round(p.percentage * 0.95) }),
         }))
-        const prev = await upload(`${base}/prev/${safeName(file.name)}.jpg`, blob, { ...opts(), multipart: false, contentType: 'image/jpeg' })
+        const prevP = makePreview(file).then(({ blob, w, h }) =>
+          upload(`${base}/prev/${safeName(file.name)}.jpg`, blob, { ...opts(), multipart: false, contentType: 'image/jpeg' })
+            .then(r => ({ ...r, w, h })))
+        const [orig, prev] = await Promise.all([origP, prevP])
+        const { w, h } = prev
         await api('POST', { action: 'addItem', token, item: { name: file.name, original: orig.url, download: orig.downloadUrl, preview: prev.url, w, h } })
       } else {
         const v = await upload(`${base}/video/${safeName(file.name)}`, file, opts({
