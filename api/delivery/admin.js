@@ -1,6 +1,6 @@
 // Admin endpoint for deliveries. Auth: "Authorization: Bearer <ADMIN_PASSWORD>".
 import { randomBytes, randomUUID } from 'node:crypto'
-import { redis, K, isAdmin, loadGallery, signUpload, deleteFiles } from '../_delivery.js'
+import { redis, K, isAdmin, loadGallery, signUpload, deleteFiles, cleanDrawing } from '../_delivery.js'
 
 const parse = v => (typeof v === 'string' ? JSON.parse(v) : v)
 const coverOf = item => item.preview || item.url || null
@@ -148,6 +148,17 @@ export default async function handler(req, res) {
         c.resolved = !!b.resolved
         await redis.hset(K.comments(token), { [c.id]: JSON.stringify(c) })
         return res.json(c)
+      }
+
+      case 'comment': {
+        const raw = await redis.hget(K.items(token), b.itemId)
+        const text = String(b.text ?? '').trim()
+        if (!raw) return res.status(404).json({ error: 'Unknown video' })
+        if (!text || text.length > 2000) return res.status(400).json({ error: 'Comment must be 1–2000 characters' })
+        const drawing = cleanDrawing(b.drawing)
+        const comment = { id: randomUUID(), itemId: b.itemId, t: Math.max(0, Number(b.t) || 0), name: 'Dario', admin: true, text, createdAt: Date.now(), resolved: false, ...(drawing ? { drawing } : {}) }
+        await redis.hset(K.comments(token), { [comment.id]: JSON.stringify(comment) })
+        return res.status(201).json(comment)
       }
 
       case 'reply': {

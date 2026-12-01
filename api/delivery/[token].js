@@ -1,20 +1,6 @@
 // Public client endpoint: view gallery, claim photos, leave video comments.
 import { randomUUID } from 'node:crypto'
-import { redis, K, loadGallery, publicView, CLAIM_LUA } from '../_delivery.js'
-
-const COLORS = ['#E53935', '#FFD400', '#FFFFFF', '#00C2FF']
-const num01 = n => Math.round(Math.min(1, Math.max(0, Number(n) || 0)) * 1000) / 1000
-
-// Drawing = up to 200 strokes, 2000 points each, normalized 0..1 coords.
-function cleanDrawing(d) {
-  if (!Array.isArray(d) || !d.length) return null
-  const out = d.slice(0, 200).map(st => ({
-    c: COLORS.includes(st?.c) ? st.c : COLORS[0],
-    w: Math.min(0.03, Math.max(0.001, Number(st?.w) || 0.004)),
-    p: (Array.isArray(st?.p) ? st.p : []).slice(0, 2000).map(pt => [num01(pt?.[0]), num01(pt?.[1])]),
-  })).filter(st => st.p.length)
-  return out.length ? out : null
-}
+import { redis, K, loadGallery, publicView, CLAIM_LUA, cleanDrawing } from '../_delivery.js'
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')

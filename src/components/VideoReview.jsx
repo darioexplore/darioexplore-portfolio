@@ -59,7 +59,7 @@ function detectFps(video) {
 const vLabel = (v, idx) => `V${v.version ?? idx + 1}`
 
 // onReply(parent, text, name) → saved reply; admin passes its own (posts as Dario).
-export default function VideoReview({ token, data, setData, admin, onReply }) {
+export default function VideoReview({ token, data, setData, admin, onReply, onComment }) {
   const latest = data.items[data.items.length - 1]
   const [activeId, setActiveId] = useState(latest?.id)
   const video = data.items.find(i => i.id === activeId) || latest
@@ -81,12 +81,12 @@ export default function VideoReview({ token, data, setData, admin, onReply }) {
           You're viewing an older version. <button className={s.linkBtn} onClick={() => setActiveId(latest.id)}>Go to {vLabel(latest, data.items.length - 1)} →</button>
         </div>
       )}
-      <Player key={video.id + video.url} token={token} video={video} comments={data.comments.filter(c => c.itemId === video.id)} setData={setData} admin={admin} onReply={onReply} />
+      <Player key={video.id + video.url} token={token} video={video} comments={data.comments.filter(c => c.itemId === video.id)} setData={setData} admin={admin} onReply={onReply} onComment={onComment} />
     </div>
   )
 }
 
-function Player({ token, video, comments: all, setData, admin, onReply }) {
+function Player({ token, video, comments: all, setData, admin, onReply, onComment }) {
   const comments = all.filter(c => !c.parentId)
   const repliesOf = id => all.filter(c => c.parentId === id).sort((a, b) => a.createdAt - b.createdAt)
   const [replyTo, setReplyTo] = useState(null)
@@ -243,16 +243,28 @@ function Player({ token, video, comments: all, setData, admin, onReply }) {
     e.preventDefault()
     if (!text.trim()) return
     setBusy(true); setErr('')
-    try { localStorage.setItem('dlv_name', name) } catch {}
+    if (!onComment) {
+      if (!name.trim()) { setErr('Please add your name so Dario knows who wrote this.'); return }
+      try { localStorage.setItem('dlv_name', name.trim()) } catch {}
+    }
     const at = stamp ?? vRef.current?.currentTime ?? 0
-    const r = await fetch(`/api/delivery/${token}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'comment', itemId: video.id, t: at, name, text, drawing: strokes.length ? strokes : undefined }),
-    })
-    const json = await r.json().catch(() => ({}))
+    const payload = { itemId: video.id, t: at, text, drawing: strokes.length ? strokes : undefined }
+    let json
+    try {
+      if (onComment) json = await onComment(payload)
+      else {
+        const r = await fetch(`/api/delivery/${token}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'comment', name, ...payload }),
+        })
+        json = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(json.error || 'Could not post comment.')
+      }
+    } catch (e) {
+      setErr(e.message); setBusy(false); return
+    }
     setBusy(false)
-    if (!r.ok) { setErr(json.error || 'Could not post comment.'); return }
     setData(d => ({ ...d, comments: [...d.comments, json].sort((a, b) => a.t - b.t) }))
     setText(''); setStamp(null); setStrokes([]); setDrawMode(false); setActiveComment(json)
   }
@@ -264,6 +276,7 @@ function Player({ token, video, comments: all, setData, admin, onReply }) {
       let saved
       if (onReply) saved = await onReply(parent, replyText)
       else {
+        if (!name.trim()) throw new Error('Please add your name first.')
         try { localStorage.setItem('dlv_name', name) } catch {}
         const r = await fetch(`/api/delivery/${token}`, {
           method: 'POST',
@@ -365,7 +378,9 @@ function Player({ token, video, comments: all, setData, admin, onReply }) {
 
         <form className={s.commentForm} onSubmit={submit}>
           <div className={s.formRow}>
-            <input className={s.input} placeholder="Your name" value={name} onChange={e => setName(e.target.value)} maxLength={60} aria-label="Your name" />
+            {onComment
+              ? <span className={s.postingAs}>Commenting as <b>Dario</b></span>
+              : <input className={s.input} placeholder="Your name (required)" value={name} onChange={e => setName(e.target.value)} maxLength={60} aria-label="Your name" required />}
             <button type="button" className={s.stamp} onClick={() => { vRef.current.pause(); setStamp(vRef.current.currentTime) }} title="Pin comment to the current frame">
               @ {timecode(stamp ?? t, fps)}
             </button>

@@ -343,6 +343,7 @@ function GalleryEditor({ token, onBack }) {
             <VideoReview
               token={token}
               onReply={(parent, text) => api('POST', { action: 'reply', token, parentId: parent.id, text })}
+              onComment={payload => api('POST', { action: 'comment', token, ...payload })}
               data={{ items, comments }}
               setData={updater => setG(prev => ({ ...prev, ...updater({ items: prev.items, comments: prev.comments }) }))}
               admin={c => (
