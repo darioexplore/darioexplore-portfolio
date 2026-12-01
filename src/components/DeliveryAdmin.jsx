@@ -201,6 +201,7 @@ function GalleryEditor({ token, onBack }) {
   const { meta, items, claimed, comments } = g
   const claimedSet = new Set(claimed)
   const isPhotos = meta.type === 'photos'
+  const nextVersion = items.reduce((m, x, idx) => Math.max(m, x.version ?? idx + 1), 0) + 1
 
   const setUp = (name, patch) => setUploads(u => u.map(x => (x.name === name ? { ...x, ...patch } : x)))
 
@@ -305,7 +306,11 @@ function GalleryEditor({ token, onBack }) {
       <section className={s.adminList}>
         <label className={s.drop}>
           <input type="file" multiple={isPhotos} accept={isPhotos ? 'image/jpeg,image/png,image/webp' : 'video/*'} onChange={onFiles} hidden />
-          + Upload {isPhotos ? 'photos (JPEG / PNG)' : 'video (MP4 / H.264 recommended)'}
+          {isPhotos
+            ? '+ Upload photos (JPEG / PNG)'
+            : items.length === 0
+              ? '+ Upload video (V1)'
+              : `+ Upload new version V${nextVersion} with fixes · V1${items.length > 1 ? `–V${nextVersion - 1}` : ''} stay${items.length > 1 ? '' : 's'} available`}
         </label>
         {uploads.length > 0 && (
           <div className={s.uploads}>
@@ -324,11 +329,11 @@ function GalleryEditor({ token, onBack }) {
         <PhotoManager token={token} meta={meta} items={items} claimedSet={claimedSet} act={act} />
       ) : (
         <section className={s.adminList}>
-          {items.map(i => (
+          {items.map((i, idx) => (
             <div key={i.id} className={s.row}>
-              <span className={s.rowTitle}>{i.name}</span>
+              <span className={s.rowTitle}><b className={s.rowType}>V{i.version ?? idx + 1}</b> {i.name}{idx === items.length - 1 && items.length > 1 && <span className={s.muted}> · latest</span>}</span>
               <label className={s.ghost} style={{ cursor: 'pointer' }}>
-                Replace file
+                Replace this file
                 <input type="file" accept="video/*" hidden onChange={e => { const f = e.target.files[0]; e.target.value = ''; if (f) replaceVideo(i, f) }} />
               </label>
               <button className={s.ghost} onClick={() => act({ action: 'deleteItem', id: i.id }, `Delete ${i.name} and its file?`)}>Delete</button>
