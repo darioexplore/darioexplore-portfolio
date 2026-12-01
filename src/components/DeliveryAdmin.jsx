@@ -183,7 +183,8 @@ function GalleryEditor({ token, onBack }) {
       access: 'public',
       handleUploadUrl: '/api/delivery/upload',
       clientPayload: getPw(),
-      multipart: file.size > 5 * 1024 * 1024, // parallel chunks: much faster on long-distance links
+      // ponytail: browser multipart measured far slower (parts queue behind the per-host connection cap); only for very large videos
+      multipart: file.size > 500 * 1024 * 1024,
       ...extra,
     })
     try {
