@@ -45,3 +45,31 @@ assert.equal(r.status, 206); assert.equal(md5(Buffer.from(await r.arrayBuffer())
 await deleteFiles([p.url, v.url, 'https://other.example/not-ours.jpg'])
 assert.equal((await fetch(p.url)).status, 404); assert.equal((await fetch(v.url)).status, 404)
 console.log('R2 worker: single + multipart upload, filename download, range reads, auth rejections, delete: all passed')
+
+// 6. WebSocket upload path (what the browser uses first)
+{
+  const { uploadFile } = await import('../src/utils/r2upload.js')
+  for (const size of [300_000, 25 * 1024 * 1024 + 123]) {
+    const buf = Buffer.alloc(size); for (let i = 0; i < size; i += 997) buf[i] = (i * 7) % 256
+    const s = signUpload('tok123', 'orig', 'ws photo.jpg'); let last = 0
+    const res = await uploadFile(s, new Blob([buf], { type: 'image/jpeg' }), p => { last = p })
+    assert.equal(res.ok, true); assert.equal(res.size, size); assert.equal(last, 1)
+    const r = await fetch(s.url); assert.equal(r.headers.get('content-type'), 'image/jpeg')
+    assert.equal(md5(Buffer.from(await r.arrayBuffer())), md5(buf), `ws upload of ${size} bytes is byte-identical`)
+    await deleteFiles([s.url])
+  }
+  // wrong declared size → rejected, nothing stored
+  const s = signUpload('tok123', 'orig', 'bad.jpg')
+  const err = await new Promise(res => {
+    const ws = new WebSocket(`${s.putUrl.replace(/^http/, 'ws')}&size=10`)
+    ws.binaryType = 'arraybuffer'
+    ws.onopen = () => { ws.send(new Uint8Array(5)); ws.send('done') }
+    ws.onmessage = e => res(JSON.parse(e.data))
+  })
+  assert.match(err.error, /Expected 10 bytes, got 5/)
+  assert.equal((await fetch(s.url)).status, 404)
+  // bad signature → handshake refused
+  const refused = await new Promise(res => { const ws = new WebSocket(`${s.putUrl.replace(/^http/, 'ws').replace(/sig=\w/, 'sig=0')}&size=5`); ws.onopen = () => res(false); ws.onerror = () => res(true) })
+  assert.equal(refused, true)
+  console.log('R2 worker WebSocket path: small + 25 MB byte-identical, progress, size check, signature check: all passed')
+}

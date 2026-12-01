@@ -26,8 +26,57 @@ async function retry(fn, tries = 3) {
   }
 }
 
+// Fast path: one WebSocket per file = its own connection (HTTP uploads share one capped
+// connection). Streams 512 KB chunks, keeps ≤ 16 MB unacknowledged in flight.
+const WS_CHUNK = 512 * 1024
+const WS_WINDOW = 16 * 1024 * 1024
+
+function wsUpload(putUrl, blob, onProgress) {
+  return new Promise((resolve, reject) => {
+    const contentType = blob.type || 'application/octet-stream'
+    const ws = new WebSocket(`${putUrl.replace(/^http/, 'ws')}&size=${blob.size}&ct=${encodeURIComponent(contentType)}`)
+    ws.binaryType = 'arraybuffer'
+    let acked = 0, opened = false, settled = false, wake = null
+    const finish = (fn, v) => { if (!settled) { settled = true; fn(v) } }
+    const timer = setTimeout(() => { if (!opened) { ws.close(); finish(reject, Object.assign(new Error('WebSocket unavailable'), { fallback: true })) } }, 8000)
+
+    ws.onmessage = e => {
+      let msg = {}
+      try { msg = JSON.parse(e.data) } catch {}
+      if (msg.ack) { acked = msg.ack; onProgress?.(acked / blob.size); wake?.() }
+      if (msg.ok) finish(resolve, msg)
+      if (msg.error) finish(reject, new Error(msg.error))
+    }
+    ws.onerror = () => finish(reject, Object.assign(new Error('Connection lost'), { fallback: !opened }))
+    ws.onclose = () => { wake?.(); finish(reject, Object.assign(new Error('Upload interrupted'), { fallback: !opened })) }
+    ws.onopen = async () => {
+      opened = true
+      clearTimeout(timer)
+      try {
+        for (let off = 0; off < blob.size; off += WS_CHUNK) {
+          while (off - acked > WS_WINDOW && !settled) await new Promise(r => { wake = r })
+          if (settled) return
+          ws.send(await blob.slice(off, off + WS_CHUNK).arrayBuffer())
+        }
+        ws.send('done')
+      } catch (err) {
+        finish(reject, err)
+      }
+    }
+  })
+}
+
 export async function uploadFile({ putUrl }, blob, onProgress) {
   const contentType = blob.type || 'application/octet-stream'
+  if (typeof WebSocket !== 'undefined' && blob.size > 0) {
+    try {
+      return await wsUpload(putUrl, blob, onProgress)
+    } catch (e) {
+      // ponytail: WebSocket blocked or dropped → retry the whole file over plain HTTP (slower, ~11 Mbps)
+      console.warn('[upload] WebSocket path failed, using HTTP:', e.message)
+      onProgress?.(0)
+    }
+  }
   if (blob.size <= SINGLE_MAX) {
     return retry(() => send('PUT', putUrl, blob, { contentType, onProgress: l => onProgress?.(l / blob.size) }))
   }

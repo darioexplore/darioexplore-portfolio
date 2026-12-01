@@ -63,6 +63,55 @@ async function serve(req, env, key, url) {
   return new Response(req.method === 'HEAD' ? null : obj.body, { status, headers: h })
 }
 
+// WebSocket upload: browsers squeeze parallel HTTP uploads into one connection, which
+// Cloudflare caps at ~11 Mbps; each WebSocket gets its own connection (measured ~5x faster).
+// Binary messages are streamed straight into R2 (no buffering/copying). The server acks
+// written bytes so the client can keep a bounded amount in flight.
+//   client → binary chunks …, then text "done"
+//   server → {"ack": bytes} …, then {"ok": true, "size": n} or {"error": "…"}
+function wsUpload(env, key, meta, size) {
+  if (!Number.isSafeInteger(size) || size <= 0 || size > 5 * 1024 ** 3) return fail(400, 'Bad size')
+  const [client, server] = Object.values(new WebSocketPair())
+  server.accept()
+
+  const { readable, writable } = new FixedLengthStream(size)
+  const writer = writable.getWriter()
+  const stored = env.BUCKET.put(key, readable, meta)
+  let written = 0, lastAck = 0, chain = Promise.resolve(), failed = false
+  const send = obj => { try { server.send(JSON.stringify(obj)) } catch {} }
+  const abort = msg => {
+    if (failed) return
+    failed = true
+    send({ error: msg })
+    writer.abort(msg).catch(() => {})
+    try { server.close(1011, 'upload failed') } catch {}
+  }
+
+  server.addEventListener('message', e => {
+    chain = chain.then(async () => {
+      if (failed) return
+      if (typeof e.data === 'string') {
+        if (e.data !== 'done') return
+        if (written !== size) return abort(`Expected ${size} bytes, got ${written}`)
+        await writer.close()
+        const obj = await stored
+        send({ ok: true, size: obj.size })
+        server.close(1000, 'done')
+        return
+      }
+      const chunk = new Uint8Array(e.data instanceof ArrayBuffer ? e.data : ArrayBuffer.isView(e.data) ? e.data.buffer : await e.data.arrayBuffer())
+      if (written + chunk.byteLength > size) return abort('Too much data')
+      await writer.write(chunk)
+      written += chunk.byteLength
+      if (written - lastAck >= 2 * 1024 * 1024 || written === size) { lastAck = written; send({ ack: written }) }
+    }).catch(err => abort(err.message))
+  })
+  server.addEventListener('close', () => { if (written !== size) writer.abort('closed early').catch(() => {}) })
+  server.addEventListener('error', () => abort('socket error'))
+
+  return new Response(null, { status: 101, webSocket: client })
+}
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url)
@@ -70,7 +119,8 @@ export default {
     const key = decodeURIComponent(url.pathname.slice(1))
     if (!key.startsWith('delivery/')) return fail(404, 'Not found')
 
-    if (req.method === 'GET' || req.method === 'HEAD') return serve(req, env, key, url)
+    const isWs = req.headers.get('Upgrade') === 'websocket'
+    if ((req.method === 'GET' || req.method === 'HEAD') && !isWs) return serve(req, env, key, url)
 
     // Everything else is a write: verify signature.
     const op = req.method === 'DELETE' ? 'del' : 'put'
@@ -88,10 +138,12 @@ export default {
       }
 
       const meta = {
-        httpMetadata: { contentType: req.headers.get('content-type') || 'application/octet-stream' },
+        httpMetadata: { contentType: url.searchParams.get('ct') || req.headers.get('content-type') || 'application/octet-stream' },
         customMetadata: { filename: url.searchParams.get('filename') || key.split('/').pop() },
       }
       const mpu = url.searchParams.get('mpu')
+
+      if (isWs) return wsUpload(env, key, meta, Number(url.searchParams.get('size')))
 
       if (!mpu && req.method === 'PUT') {
         const obj = await env.BUCKET.put(key, req.body, meta)
