@@ -1,6 +1,6 @@
 // Public client endpoint: view gallery, claim photos, leave video comments.
 import { randomUUID } from 'node:crypto'
-import { redis, K, loadGallery, publicView, CLAIM_LUA, cleanDrawing } from '../_delivery.js'
+import { redis, K, loadGallery, publicView, CLAIM_LUA, cleanDrawing, nameKey, rememberPerson } from '../_delivery.js'
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
@@ -50,6 +50,7 @@ export default async function handler(req, res) {
       ...(!parentId && cleanDrawing(drawing) ? { drawing: cleanDrawing(drawing) } : {}),
     }
     await redis.hset(K.comments(req.query.token), { [comment.id]: JSON.stringify(comment) })
+    await rememberPerson(req.query.token, comment.name, req.body.email)
     return res.status(201).json(comment)
   }
 
@@ -59,9 +60,11 @@ export default async function handler(req, res) {
     const name = String(req.body.name ?? '').trim().slice(0, 60)
     if (!g.items.some(i => i.id === itemId)) return res.status(400).json({ error: 'Unknown video' })
     if (!name) return res.status(400).json({ error: 'Please add your name to approve' })
-    const approval = { name, at: Date.now() }
-    await redis.hset(K.approvals(req.query.token), { [itemId]: JSON.stringify(approval) })
-    return res.json({ itemId, ...approval })
+    const key = `${itemId}:${nameKey(name)}`
+    const approval = { itemId, name, at: Date.now() }
+    await redis.hset(K.approvals(req.query.token), { [key]: JSON.stringify(approval) })
+    await rememberPerson(req.query.token, name, req.body.email)
+    return res.json({ ...approval, key })
   }
 
   return res.status(400).json({ error: 'Unknown action' })

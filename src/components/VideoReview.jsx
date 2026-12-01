@@ -56,6 +56,14 @@ function detectFps(video) {
 }
 
 // ── component ────────────────────────────────────────────────
+const nameKey = n => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ')
+export function approvalState(list, approvers = []) {
+  list = Array.isArray(list) ? list : list ? [list] : [] // tolerate older single-approval data
+  const done = new Set(list.map(a => nameKey(a.name)))
+  const waiting = approvers.filter(n => !done.has(nameKey(n)))
+  return { final: approvers.length ? waiting.length === 0 : list.length > 0, waiting, count: list.length }
+}
+
 const vLabel = (v, idx) => `V${v.version ?? idx + 1}`
 
 // onReply(parent, text, name) → saved reply; admin passes its own (posts as Dario).
@@ -71,7 +79,7 @@ export default function VideoReview({ token, data, setData, admin, onReply, onCo
         <div className={s.versions} role="tablist" aria-label="Versions">
           {data.items.map((v, idx) => (
             <button key={v.id} role="tab" aria-selected={v.id === video.id} className={v.id === video.id ? s.cta : s.ghost} onClick={() => setActiveId(v === latest ? null : v.id)} title={v.name}>
-              {data.approvals?.[v.id] && '✓ '}{vLabel(v, idx)}{v === latest && ' · Latest'}{countFor(v.id) > 0 && ` · ${countFor(v.id)} 💬`}
+              {approvalState(data.approvals?.[v.id], data.approvers).final && '✓ '}{vLabel(v, idx)}{v === latest && ' · Latest'}{countFor(v.id) > 0 && ` · ${countFor(v.id)} 💬`}
             </button>
           ))}
         </div>
@@ -82,12 +90,12 @@ export default function VideoReview({ token, data, setData, admin, onReply, onCo
         </div>
       )}
       <Player key={video.id + video.url} token={token} video={video} comments={data.comments.filter(c => c.itemId === video.id)} setData={setData} admin={admin} onReply={onReply} onComment={onComment}
-        approval={data.approvals?.[video.id]} label={vLabel(video, data.items.indexOf(video))} isLatest={video === latest} onUnapprove={onUnapprove} />
+        approvals={[].concat(data.approvals?.[video.id] || [])} approvers={data.approvers || []} label={vLabel(video, data.items.indexOf(video))} isLatest={video === latest} onUnapprove={onUnapprove} />
     </div>
   )
 }
 
-function Player({ token, video, comments: all, setData, admin, onReply, onComment, approval, label, isLatest, onUnapprove }) {
+function Player({ token, video, comments: all, setData, admin, onReply, onComment, approvals, approvers, label, isLatest, onUnapprove }) {
   const comments = all.filter(c => !c.parentId)
   const repliesOf = id => all.filter(c => c.parentId === id).sort((a, b) => a.createdAt - b.createdAt)
   const [replyTo, setReplyTo] = useState(null)
@@ -108,6 +116,8 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
   const [activeComment, setActiveComment] = useState(null)
   const [stamp, setStamp] = useState(null)
   const [name, setName] = useState(() => { try { return localStorage.getItem('dlv_name') || '' } catch { return '' } })
+  const [email, setEmail] = useState(() => { try { return localStorage.getItem('dlv_email') || '' } catch { return '' } })
+  const rememberMe = () => { try { localStorage.setItem('dlv_name', name.trim()); localStorage.setItem('dlv_email', email.trim()) } catch {} }
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -246,7 +256,7 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
     setBusy(true); setErr('')
     if (!onComment) {
       if (!name.trim()) { setErr('Please add your name so Dario knows who wrote this.'); return }
-      try { localStorage.setItem('dlv_name', name.trim()) } catch {}
+      rememberMe()
     }
     const at = stamp ?? vRef.current?.currentTime ?? 0
     const payload = { itemId: video.id, t: at, text, drawing: strokes.length ? strokes : undefined }
@@ -257,7 +267,7 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
         const r = await fetch(`/api/delivery/${token}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'comment', name, ...payload }),
+          body: JSON.stringify({ action: 'comment', name, email, ...payload }),
         })
         json = await r.json().catch(() => ({}))
         if (!r.ok) throw new Error(json.error || 'Could not post comment.')
@@ -282,7 +292,7 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
         const r = await fetch(`/api/delivery/${token}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'comment', parentId: parent.id, name, text: replyText }),
+          body: JSON.stringify({ action: 'comment', parentId: parent.id, name, email, text: replyText }),
         })
         saved = await r.json().catch(() => ({}))
         if (!r.ok) throw new Error(saved.error || 'Could not send reply.')
@@ -306,7 +316,8 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
     <>
       <div className={s.playerCol}>
         <ApprovalBar
-          approval={approval}
+          approvals={approvals}
+          approvers={approvers}
           label={label}
           canApprove={!onComment && isLatest}
           isAdmin={!!onComment}
@@ -316,16 +327,19 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
             const r = await fetch(`/api/delivery/${token}`, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ action: 'approve', itemId: video.id, name }),
+              body: JSON.stringify({ action: 'approve', itemId: video.id, name, email }),
             })
             const json = await r.json().catch(() => ({}))
             if (!r.ok) throw new Error(json.error || 'Could not approve.')
-            try { localStorage.setItem('dlv_name', name.trim()) } catch {}
-            setData(d => ({ ...d, approvals: { ...(d.approvals || {}), [video.id]: { name: json.name, at: json.at } } }))
+            rememberMe()
+            setData(d => {
+              const list = (d.approvals?.[video.id] || []).filter(a => a.key !== json.key)
+              return { ...d, approvals: { ...(d.approvals || {}), [video.id]: [...list, { name: json.name, at: json.at, key: json.key }] } }
+            })
           }}
-          onUnapprove={onUnapprove && (async () => {
-            await onUnapprove(video.id)
-            setData(d => { const a = { ...(d.approvals || {}) }; delete a[video.id]; return { ...d, approvals: a } })
+          onUnapprove={onUnapprove && (async a => {
+            await onUnapprove(video.id, a.key)
+            setData(d => ({ ...d, approvals: { ...(d.approvals || {}), [video.id]: (d.approvals?.[video.id] || []).filter(x => x.key !== a.key) } }))
           })}
         />
         <div ref={wrapRef} className={s.stage} style={stageStyle}>
@@ -404,7 +418,10 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
           <div className={s.formRow}>
             {onComment
               ? <span className={s.postingAs}>Commenting as <b>Dario</b></span>
-              : <input className={s.input} placeholder="Your name (required)" value={name} onChange={e => setName(e.target.value)} maxLength={60} aria-label="Your name" required />}
+              : <>
+                  <input className={s.input} placeholder="Your name (required)" value={name} onChange={e => setName(e.target.value)} maxLength={60} aria-label="Your name" required />
+                  <input className={s.input} type="email" placeholder="Email for updates (optional)" value={email} onChange={e => setEmail(e.target.value)} maxLength={200} aria-label="Your email, optional" />
+                </>}
             <button type="button" className={s.stamp} onClick={() => { vRef.current.pause(); setStamp(vRef.current.currentTime) }} title="Pin comment to the current frame">
               @ {timecode(stamp ?? t, fps)}
             </button>
@@ -507,43 +524,48 @@ function Message({ c, stamp, admin }) {
   )
 }
 
-function ApprovalBar({ approval, label, canApprove, isAdmin, name, setName, onApprove, onUnapprove }) {
+function ApprovalBar({ approvals, approvers, label, canApprove, isAdmin, name, setName, onApprove, onUnapprove }) {
   const [step, setStep] = useState('idle') // idle | confirm | busy
   const [err, setErr] = useState('')
-
-  if (approval) {
-    return (
-      <div className={`${s.approval} ${s.approvalDone}`} role="status">
-        <span className={s.approvalIcon} aria-hidden="true">✓</span>
-        <span><b>{label} approved</b> by {approval.name} · {ago(approval.at)}</span>
-        {onUnapprove && <button className={s.linkBtn} onClick={() => confirm(`Remove ${approval.name}'s approval of ${label}?`) && onUnapprove()}>Remove approval</button>}
-      </div>
-    )
-  }
-  if (isAdmin) return <div className={s.approval}><span className={s.muted}>{label}: waiting for client approval</span></div>
-  if (!canApprove) return null
+  const { final, waiting } = approvalState(approvals, approvers)
+  const iApproved = approvals.some(a => nameKey(a.name) === nameKey(name))
 
   const go = async () => {
     if (!name.trim()) { setErr('Add your name to approve.'); return }
     setStep('busy'); setErr('')
-    try { await onApprove() } catch (e) { setErr(e.message); setStep('confirm') }
+    try { await onApprove(); setStep('idle') } catch (e) { setErr(e.message); setStep('confirm') }
   }
 
   return (
-    <div className={s.approval}>
-      {step === 'idle' ? (
-        <>
-          <span className={s.muted}>Happy with this version?</span>
-          <button className={s.approveBtn} onClick={() => setStep('confirm')}>✓ Approve {label}</button>
-        </>
+    <div className={`${s.approval} ${final ? s.approvalDone : ''}`} role="status">
+      <div className={s.approvalInfo}>
+        {final && <div className={s.approvalTitle}><span className={s.approvalIcon} aria-hidden="true">✓</span><b>{label} approved{approvers.length ? ' · final' : ''}</b></div>}
+        {approvals.length > 0 ? (
+          <div className={s.approverList}>
+            {approvals.map(a => (
+              <span key={a.key} className={s.approverChip} title={new Date(a.at).toLocaleString()}>
+                ✓ {a.name}
+                {onUnapprove && <button className={s.chipX} onClick={() => confirm(`Remove ${a.name}'s approval?`) && onUnapprove(a)} aria-label={`Remove ${a.name}'s approval`}>×</button>}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <span className={s.muted}>{isAdmin ? `${label}: waiting for client approval` : 'Happy with this version?'}</span>
+        )}
+        {waiting.length > 0 && <span className={s.waiting}>Waiting for {waiting.join(', ')}</span>}
+      </div>
+
+      {canApprove && !iApproved && (step === 'idle' ? (
+        <button className={s.approveBtn} onClick={() => setStep('confirm')}>✓ Approve {label}</button>
       ) : (
-        <>
-          <span>Approve <b>{label}</b> as final?</span>
-          {!name.trim() && <input className={s.input} style={{ maxWidth: 200 }} placeholder="Your name" value={name} onChange={e => setName(e.target.value)} maxLength={60} aria-label="Your name" autoFocus />}
+        <div className={s.approveConfirm}>
+          <span>Approve <b>{label}</b>?</span>
+          {!name.trim() && <input className={s.input} style={{ maxWidth: 180 }} placeholder="Your name" value={name} onChange={e => setName(e.target.value)} maxLength={60} aria-label="Your name" autoFocus />}
           <button className={s.approveBtn} disabled={step === 'busy'} onClick={go}>{step === 'busy' ? 'Approving…' : 'Yes, approve'}</button>
           <button className={s.ghost} onClick={() => { setStep('idle'); setErr('') }}>Cancel</button>
-        </>
-      )}
+        </div>
+      ))}
+      {canApprove && iApproved && <span className={s.muted}>You approved this version</span>}
       {err && <span className={s.err}>{err}</span>}
     </div>
   )

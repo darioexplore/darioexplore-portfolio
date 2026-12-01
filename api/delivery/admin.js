@@ -1,7 +1,9 @@
 // Admin endpoint for deliveries. Auth: "Authorization: Bearer <ADMIN_PASSWORD>".
 import { randomBytes, randomUUID } from 'node:crypto'
-import { redis, K, isAdmin, loadGallery, signUpload, deleteFiles, cleanDrawing } from '../_delivery.js'
+import { redis, K, isAdmin, loadGallery, signUpload, deleteFiles, cleanDrawing, groupApprovals, approvalState } from '../_delivery.js'
 
+const approverList = v => (Array.isArray(v) ? v : String(v || '').split(','))
+  .map(n => String(n).trim().slice(0, 60)).filter(Boolean).slice(0, 10)
 const parse = v => (typeof v === 'string' ? JSON.parse(v) : v)
 const coverOf = item => item.preview || item.url || null
 const blobUrls = item => [item.preview, item.original, item.url].filter(Boolean)
@@ -18,13 +20,19 @@ export default async function handler(req, res) {
       }
       const tokens = (await redis.smembers(K.index)) || []
       const list = await Promise.all(tokens.map(async token => {
-        const [meta, count, claimed, comments, approvals] = await Promise.all([
+        const [meta, count, claimed, comments] = await Promise.all([
           redis.get(K.gallery(token)),
           redis.hlen(K.items(token)),
           redis.scard(K.claimed(token)),
           redis.hlen(K.comments(token)),
-          redis.hlen(K.approvals(token)),
         ])
+        let approval = null
+        if (meta?.type === 'video' && count > 0) {
+          const [itemsHash, okHash] = await Promise.all([redis.hgetall(K.items(token)), redis.hgetall(K.approvals(token))])
+          const items = Object.values(itemsHash || {}).map(parse)
+          const latest = items.reduce((a, b) => ((b.version ?? 0) >= (a.version ?? 0) ? b : a), items[0])
+          approval = { version: latest.version ?? items.length, ...approvalState(groupApprovals(okHash)[latest.id], meta.approvers || []) }
+        }
         if (!meta) return null
         let cover = meta.cover
         if (!cover && count > 0) {
@@ -32,7 +40,7 @@ export default async function handler(req, res) {
           const item = fields?.[1] && parse(fields[1])
           cover = item ? coverOf(item) : null
         }
-        return { ...meta, cover, count, claimedCount: claimed, commentCount: comments, approvedCount: approvals }
+        return { ...meta, cover, count, claimedCount: claimed, commentCount: comments, approval }
       }))
       return res.json(list.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt))
     }
@@ -52,6 +60,7 @@ export default async function handler(req, res) {
           email: String(b.email || '').trim().slice(0, 200),
           phone: String(b.phone || '').replace(/[^\d+]/g, '').slice(0, 20),
           limit: Math.max(0, parseInt(b.limit, 10) || 0), // 0 = unlimited
+          approvers: approverList(b.approvers),
           createdAt: Date.now(),
         }
         await redis.set(K.gallery(meta.token), meta)
@@ -66,6 +75,7 @@ export default async function handler(req, res) {
         if (b.client !== undefined) meta.client = String(b.client).slice(0, 120)
         if (b.limit !== undefined) meta.limit = Math.max(0, parseInt(b.limit, 10) || 0)
         if (b.email !== undefined) meta.email = String(b.email).trim().slice(0, 200)
+        if (b.approvers !== undefined) meta.approvers = approverList(b.approvers)
         if (b.phone !== undefined) meta.phone = String(b.phone).replace(/[^\d+]/g, '').slice(0, 20)
         await redis.set(K.gallery(token), meta)
         return res.json(meta)
@@ -103,7 +113,8 @@ export default async function handler(req, res) {
         if (urls.length) await deleteFiles(urls)
         await redis.hdel(K.items(token), ...ids)
         await redis.srem(K.claimed(token), ...ids)
-        await redis.hdel(K.approvals(token), ...ids)
+        const okKeys = Object.keys((await redis.hgetall(K.approvals(token))) || {}).filter(k => ids.some(id => k === id || k.startsWith(`${id}:`)))
+        if (okKeys.length) await redis.hdel(K.approvals(token), ...okKeys)
         const meta = await redis.get(K.gallery(token))
         if (meta && ids.includes(meta.coverId)) {
           const { cover, coverId, ...rest } = meta
@@ -174,9 +185,11 @@ export default async function handler(req, res) {
         return res.status(201).json(reply)
       }
 
-      case 'unapprove':
-        await redis.hdel(K.approvals(token), b.itemId)
+      case 'unapprove': {
+        const keys = b.key ? [b.key] : Object.keys((await redis.hgetall(K.approvals(token))) || {}).filter(k => k === b.itemId || k.startsWith(`${b.itemId}:`))
+        if (keys.length) await redis.hdel(K.approvals(token), ...keys)
         return res.json({ ok: true })
+      }
 
       case 'deleteComment':
         await redis.hdel(K.comments(token), b.id)
@@ -188,7 +201,7 @@ export default async function handler(req, res) {
           const urls = g.items.flatMap(blobUrls)
           if (urls.length) await deleteFiles(urls)
         }
-        await redis.del(K.gallery(token), K.items(token), K.claimed(token), K.comments(token), K.approvals(token))
+        await redis.del(K.gallery(token), K.items(token), K.claimed(token), K.comments(token), K.approvals(token), K.people(token))
         await redis.srem(K.index, token)
         return res.json({ ok: true })
       }

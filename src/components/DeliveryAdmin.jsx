@@ -115,7 +115,8 @@ export default function DeliveryAdmin() {
                   {g.count} file{g.count !== 1 ? 's' : ''}
                   {g.type === 'photos' && ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`}
                   {g.type === 'video' && ` · ${g.commentCount} comment${g.commentCount !== 1 ? 's' : ''}`}
-                  {g.approvedCount > 0 && <span className={s.okText}> · ✓ Approved</span>}
+                  {g.approval?.final && <span className={s.okText}> · ✓ V{g.approval.version} approved</span>}
+                  {g.approval && !g.approval.final && g.approval.count > 0 && <span className={s.okText}> · {g.approval.count} approval{g.approval.count > 1 ? 's' : ''}{g.approval.waiting.length ? `, waiting for ${g.approval.waiting.join(', ')}` : ''}</span>}
                 </div>
                 <div className={s.cardActions}>
                   <CopyLink token={g.token} />
@@ -146,13 +147,14 @@ function CreateForm({ onCreated }) {
   const [client, setClient] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
+  const [approvers, setApprovers] = useState('')
   const [limit, setLimit] = useState(10)
   const [err, setErr] = useState('')
 
   async function submit(e) {
     e.preventDefault()
     try {
-      const g = await api('POST', { action: 'create', type, title, client, email, phone, limit: type === 'photos' ? limit : 0 })
+      const g = await api('POST', { action: 'create', type, title, client, email, phone, approvers: type === 'video' ? approvers : '', limit: type === 'photos' ? limit : 0 })
       setTitle(''); setClient('')
       onCreated(g)
     } catch (e) { setErr(e.message) }
@@ -174,6 +176,12 @@ function CreateForm({ onCreated }) {
         <input className={s.input} type="email" placeholder="Client email (for notifications)" value={email} onChange={e => setEmail(e.target.value)} aria-label="Client email" />
         <input className={s.input} type="tel" placeholder="WhatsApp number, e.g. +62…" value={phone} onChange={e => setPhone(e.target.value)} aria-label="Client WhatsApp number" />
       </div>
+      {type === 'video' && (
+        <label className={s.fieldLabel}>
+          Who must approve? (optional, comma-separated, e.g. Mark Chen, Sara Lim)
+          <input className={s.input} value={approvers} onChange={e => setApprovers(e.target.value)} placeholder="Leave empty: any one approval counts" />
+        </label>
+      )}
       {type === 'photos' && (
         <label className={s.fieldLabel}>
           Max photos client can download (0 = unlimited)
@@ -268,7 +276,7 @@ function GalleryEditor({ token, onBack }) {
   async function saveMeta(e) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    await act({ action: 'update', title: f.get('title'), client: f.get('client'), email: f.get('email'), phone: f.get('phone'), limit: f.get('limit') ?? 0 })
+    await act({ action: 'update', title: f.get('title'), client: f.get('client'), email: f.get('email'), phone: f.get('phone'), ...(isPhotos ? {} : { approvers: f.get('approvers') }), limit: f.get('limit') ?? 0 })
   }
 
   return (
@@ -282,9 +290,9 @@ function GalleryEditor({ token, onBack }) {
         </div>
       </header>
 
-      {notify && <NotifyPanel meta={meta} token={token} version={notify.version} onClose={() => setNotify(null)} />}
+      {notify && <NotifyPanel meta={meta} token={token} version={notify.version} people={g.people || []} onClose={() => setNotify(null)} />}
 
-      <form className={s.createForm} onSubmit={saveMeta} key={[meta.title, meta.client, meta.limit, meta.email, meta.phone].join('|')}>
+      <form className={s.createForm} onSubmit={saveMeta} key={[meta.title, meta.client, meta.limit, meta.email, meta.phone, (meta.approvers || []).join()].join('|')}>
         <div className={s.eyebrow}>{isPhotos ? 'Photo gallery' : 'Video review'} · {linkFor(token)}</div>
         <input className={s.input} name="title" defaultValue={meta.title} aria-label="Title" />
         <input className={s.input} name="client" defaultValue={meta.client} placeholder="Client name" aria-label="Client name" />
@@ -292,6 +300,12 @@ function GalleryEditor({ token, onBack }) {
           <input className={s.input} name="email" type="email" defaultValue={meta.email} placeholder="Client email" aria-label="Client email" />
           <input className={s.input} name="phone" type="tel" defaultValue={meta.phone} placeholder="WhatsApp, e.g. +62…" aria-label="Client WhatsApp number" />
         </div>
+        {!isPhotos && (
+          <label className={s.fieldLabel}>
+            Who must approve? (comma-separated · empty = any one approval counts)
+            <input className={s.input} name="approvers" defaultValue={(meta.approvers || []).join(', ')} placeholder="e.g. Mark Chen, Sara Lim" />
+          </label>
+        )}
         {isPhotos && (
           <label className={s.fieldLabel}>
             Download limit (0 = unlimited) · {claimed.length} used
@@ -345,7 +359,7 @@ function GalleryEditor({ token, onBack }) {
               token={token}
               onReply={(parent, text) => api('POST', { action: 'reply', token, parentId: parent.id, text })}
               onComment={payload => api('POST', { action: 'comment', token, ...payload })}
-              onUnapprove={itemId => api('POST', { action: 'unapprove', token, itemId })}
+              onUnapprove={(itemId, key) => api('POST', { action: 'unapprove', token, itemId, key })}
               data={{ items, comments }}
               setData={updater => setG(prev => ({ ...prev, ...updater({ items: prev.items, comments: prev.comments }) }))}
               admin={c => (
@@ -356,6 +370,18 @@ function GalleryEditor({ token, onBack }) {
               )}
             />
           )}
+        </section>
+      )}
+
+      {!isPhotos && (g.people || []).length > 0 && (
+        <section className={s.adminList}>
+          <div className={s.eyebrow}>People who took part ({g.people.length})</div>
+          {g.people.map(p => (
+            <div key={p.name} className={s.row}>
+              <span className={s.rowTitle}>{p.name}</span>
+              {p.email ? <a className={s.linkBtn} href={`mailto:${p.email}`}>{p.email}</a> : <span className={s.muted}>no email</span>}
+            </div>
+          ))}
         </section>
       )}
 
@@ -446,7 +472,8 @@ function PhotoManager({ token, meta, items, claimedSet, act }) {
   )
 }
 
-function NotifyPanel({ meta, token, version, onClose }) {
+function NotifyPanel({ meta, token, version, people, onClose }) {
+  const everyone = [...new Set([meta.email, ...people.map(p => p.email)].filter(Boolean))]
   const link = linkFor(token)
   const hi = meta.client ? `Hi ${meta.client},` : 'Hi,'
   const what = meta.type === 'video'
@@ -467,6 +494,11 @@ function NotifyPanel({ meta, token, version, onClose }) {
       <pre className={s.notifyText}>{body}</pre>
       <div className={s.toolbar}>
         <a className={s.cta} href={`mailto:${encodeURIComponent(meta.email || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}>✉ Email{meta.email ? ` ${meta.email}` : ''}</a>
+        {everyone.length > 1 && (
+          <a className={s.cta} href={`mailto:?bcc=${everyone.map(encodeURIComponent).join(',')}&subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body.replace(hi, 'Hi everyone,'))}`}>
+            ✉ Email everyone ({everyone.length})
+          </a>
+        )}
         <a className={s.ghost} href={`https://wa.me/${phone}?text=${encodeURIComponent(body)}`} target="_blank" rel="noopener noreferrer">WhatsApp{phone ? ` +${phone}` : ''}</a>
         <button className={s.ghost} onClick={() => { navigator.clipboard.writeText(body); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>{copied ? 'Copied ✓' : 'Copy message'}</button>
       </div>

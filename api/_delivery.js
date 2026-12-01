@@ -12,7 +12,8 @@ export const K = {
   items: t => `dlv:items:${t}`,          // hash id -> JSON item
   claimed: t => `dlv:claimed:${t}`,      // set of claimed item ids
   comments: t => `dlv:c:${t}`,           // hash id -> JSON comment
-  approvals: t => `dlv:ok:${t}`,         // hash itemId -> JSON { name, at }
+  approvals: t => `dlv:ok:${t}`,         // hash `${itemId}:${nameKey}` -> JSON { itemId, name, at }
+  people: t => `dlv:people:${t}`,        // hash nameKey -> JSON { name, email, at } (admin-only)
 }
 
 export function isAdmin(req) {
@@ -22,23 +23,45 @@ export function isAdmin(req) {
 }
 
 const parse = v => (typeof v === 'string' ? JSON.parse(v) : v)
+export const nameKey = n => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ')
+
+// itemId -> [{ name, at, key }] (also reads the older one-approval-per-item format)
+export function groupApprovals(hash) {
+  const out = {}
+  for (const [key, raw] of Object.entries(hash || {})) {
+    const a = parse(raw)
+    const itemId = a.itemId || key.split(':')[0]
+    ;(out[itemId] ||= []).push({ name: a.name, at: a.at, key })
+  }
+  for (const list of Object.values(out)) list.sort((x, y) => x.at - y.at)
+  return out
+}
+
+// Final when every required approver approved; with no list, any approval counts.
+export function approvalState(list = [], approvers = []) {
+  const done = new Set(list.map(a => nameKey(a.name)))
+  const waiting = approvers.filter(n => !done.has(nameKey(n)))
+  return { final: approvers.length ? waiting.length === 0 : list.length > 0, waiting, count: list.length }
+}
 
 export async function loadGallery(token) {
   if (!/^[A-Za-z0-9_-]{8,40}$/.test(token || '')) return null
   const meta = await redis.get(K.gallery(token))
   if (!meta) return null
-  const [itemsHash, claimed, commentsHash, approvalsHash] = await Promise.all([
+  const [itemsHash, claimed, commentsHash, approvalsHash, peopleHash] = await Promise.all([
     redis.hgetall(K.items(token)),
     redis.smembers(K.claimed(token)),
     redis.hgetall(K.comments(token)),
     redis.hgetall(K.approvals(token)),
+    redis.hgetall(K.people(token)),
   ])
   const items = Object.values(itemsHash || {}).map(parse)
     .sort((a, b) => (a.version ?? 0) - (b.version ?? 0) || a.name.localeCompare(b.name, undefined, { numeric: true }))
   const comments = Object.values(commentsHash || {}).map(parse)
     .sort((a, b) => a.t - b.t || a.createdAt - b.createdAt)
-  const approvals = Object.fromEntries(Object.entries(approvalsHash || {}).map(([k, v]) => [k, parse(v)]))
-  return { meta: parse(meta), items, claimed: claimed || [], comments, approvals }
+  const approvals = groupApprovals(approvalsHash)
+  const people = Object.values(peopleHash || {}).map(parse).sort((a, b) => a.at - b.at)
+  return { meta: parse(meta), items, claimed: claimed || [], comments, approvals, people }
 }
 
 // What a client is allowed to see: full-res URLs only for already-claimed photos.
@@ -59,6 +82,7 @@ export function publicView({ meta, items, claimed, comments, approvals }) {
       : { id: i.id, name: i.name, url: i.url, version: i.version, createdAt: i.createdAt }),
     comments: meta.type === 'video' ? comments : [],
     approvals: meta.type === 'video' ? approvals : {},
+    approvers: meta.type === 'video' ? meta.approvers || [] : [],
   }
 }
 
@@ -120,3 +144,14 @@ export function cleanDrawing(d) {
   return out.length ? out : null
 }
 
+
+// Remember who took part (name + optional email) so Dario can update everyone later.
+export async function rememberPerson(token, name, email) {
+  const key = nameKey(name)
+  if (!key) return
+  const clean = String(email || '').trim().slice(0, 200)
+  const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)
+  const prev = parse(await redis.hget(K.people(token), key) || 'null')
+  if (prev && (!valid || prev.email === clean)) return
+  await redis.hset(K.people(token), { [key]: JSON.stringify({ name: String(name).trim().slice(0, 60), email: valid ? clean : prev?.email || '', at: prev?.at || Date.now() }) })
+}
