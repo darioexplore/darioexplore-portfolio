@@ -2,5 +2,8 @@
   "cleanUrls": true,
   "rewrites": [
     { "source": "/((?!api/).*)", "destination": "/" }
+  ],
+  "headers": [
+    { "source": "/delivery/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
   ]
 }

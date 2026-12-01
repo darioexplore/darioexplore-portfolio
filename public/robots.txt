@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /delivery/
 
 Sitemap: https://darioexplore.com/sitemap.xml

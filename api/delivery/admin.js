@@ -1,0 +1,120 @@
+// Admin endpoint for deliveries. Auth: "Authorization: Bearer <ADMIN_PASSWORD>".
+import { randomBytes, randomUUID } from 'node:crypto'
+import { del } from '@vercel/blob'
+import { redis, K, isAdmin, loadGallery } from '../_delivery.js'
+
+const blobUrls = item => [item.preview, item.original, item.url].filter(Boolean)
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store')
+  if (!isAdmin(req)) return res.status(401).json({ error: 'Unauthorized' })
+
+  try {
+    if (req.method === 'GET') {
+      if (req.query.token) {
+        const g = await loadGallery(req.query.token)
+        return g ? res.json(g) : res.status(404).json({ error: 'Not found' })
+      }
+      const tokens = (await redis.smembers(K.index)) || []
+      const list = await Promise.all(tokens.map(async token => {
+        const [meta, count, claimed, comments] = await Promise.all([
+          redis.get(K.gallery(token)),
+          redis.hlen(K.items(token)),
+          redis.scard(K.claimed(token)),
+          redis.hlen(K.comments(token)),
+        ])
+        return meta && { ...meta, count, claimedCount: claimed, commentCount: comments }
+      }))
+      return res.json(list.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt))
+    }
+
+    if (req.method !== 'POST') return res.status(405).end()
+    const b = req.body ?? {}
+    const token = b.token
+
+    switch (b.action) {
+      case 'create': {
+        if (!['photos', 'video'].includes(b.type)) return res.status(400).json({ error: 'type must be photos or video' })
+        const meta = {
+          token: randomBytes(12).toString('base64url'),
+          type: b.type,
+          title: String(b.title || 'Untitled').slice(0, 120),
+          client: String(b.client || '').slice(0, 120),
+          limit: Math.max(0, parseInt(b.limit, 10) || 0), // 0 = unlimited
+          createdAt: Date.now(),
+        }
+        await redis.set(K.gallery(meta.token), meta)
+        await redis.sadd(K.index, meta.token)
+        return res.status(201).json(meta)
+      }
+
+      case 'update': {
+        const meta = await redis.get(K.gallery(token))
+        if (!meta) return res.status(404).json({ error: 'Not found' })
+        if (b.title !== undefined) meta.title = String(b.title).slice(0, 120)
+        if (b.client !== undefined) meta.client = String(b.client).slice(0, 120)
+        if (b.limit !== undefined) meta.limit = Math.max(0, parseInt(b.limit, 10) || 0)
+        await redis.set(K.gallery(token), meta)
+        return res.json(meta)
+      }
+
+      case 'addItem': {
+        if (!(await redis.exists(K.gallery(token)))) return res.status(404).json({ error: 'Not found' })
+        const i = b.item ?? {}
+        const item = {
+          id: randomUUID(),
+          name: String(i.name || 'file').slice(0, 200),
+          ...(i.url ? { url: i.url } : {}),
+          ...(i.original ? { original: i.original, download: i.download || i.original, preview: i.preview, w: i.w, h: i.h } : {}),
+        }
+        await redis.hset(K.items(token), { [item.id]: JSON.stringify(item) })
+        return res.status(201).json(item)
+      }
+
+      case 'deleteItem': {
+        const raw = await redis.hget(K.items(token), b.id)
+        if (raw) {
+          const item = typeof raw === 'string' ? JSON.parse(raw) : raw
+          await del(blobUrls(item)).catch(() => {})
+          await redis.hdel(K.items(token), b.id)
+          await redis.srem(K.claimed(token), b.id)
+        }
+        return res.json({ ok: true })
+      }
+
+      case 'resetClaims':
+        await redis.del(K.claimed(token))
+        return res.json({ ok: true })
+
+      case 'resolveComment': {
+        const raw = await redis.hget(K.comments(token), b.id)
+        if (!raw) return res.status(404).json({ error: 'Not found' })
+        const c = typeof raw === 'string' ? JSON.parse(raw) : raw
+        c.resolved = !!b.resolved
+        await redis.hset(K.comments(token), { [c.id]: JSON.stringify(c) })
+        return res.json(c)
+      }
+
+      case 'deleteComment':
+        await redis.hdel(K.comments(token), b.id)
+        return res.json({ ok: true })
+
+      case 'deleteGallery': {
+        const g = await loadGallery(token)
+        if (g) {
+          const urls = g.items.flatMap(blobUrls)
+          if (urls.length) await del(urls).catch(() => {})
+        }
+        await redis.del(K.gallery(token), K.items(token), K.claimed(token), K.comments(token))
+        await redis.srem(K.index, token)
+        return res.json({ ok: true })
+      }
+
+      default:
+        return res.status(400).json({ error: 'Unknown action' })
+    }
+  } catch (e) {
+    console.error('[delivery/admin]', e)
+    return res.status(500).json({ error: e.message })
+  }
+}

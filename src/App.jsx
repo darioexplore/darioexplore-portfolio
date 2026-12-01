@@ -12,6 +12,8 @@ import ProjectPage from './components/ProjectPage'
 import LinksPage from './components/LinksPage'
 import AdminPage from './components/AdminPage'
 import MediaKit from './components/MediaKit'
+import Delivery from './components/Delivery'
+import DeliveryAdmin from './components/DeliveryAdmin'
 import { getProject } from './data/projects'
 
 function getRoute() {
@@ -19,6 +21,8 @@ function getRoute() {
   if (path === '/links') return { type: 'links' }
   if (path === '/links/admin') return { type: 'admin' }
   if (path === '/media-kit') return { type: 'mediakit' }
+  if (path === '/delivery/admin') return { type: 'deliveryAdmin' }
+  if (path.startsWith('/delivery/')) return { type: 'delivery', token: path.slice('/delivery/'.length) }
 
   const hash = window.location.hash.replace('#', '')
   if (hash.startsWith('project/')) {
@@ -78,6 +82,8 @@ export default function App() {
   // Standalone pages — no nav/footer
   if (route.type === 'links') return <><LinksPage /><Analytics /></>
   if (route.type === 'admin') return <AdminPage />
+  if (route.type === 'deliveryAdmin') return <DeliveryAdmin />
+  if (route.type === 'delivery') return <Delivery token={route.token} />
   if (route.type === 'mediakit') return <><MediaKit /><Analytics /></>
 
   if (route.type === 'project') {

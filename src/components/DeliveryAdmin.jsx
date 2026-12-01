@@ -1,0 +1,324 @@
+import { useCallback, useEffect, useState } from 'react'
+import { upload } from '@vercel/blob/client'
+import s from './Delivery.module.css'
+import { VideoReview } from './Delivery'
+
+const SESSION_KEY = 'dv_admin_pw' // shared with /links/admin
+const PREVIEW_PX = 2000
+
+const getPw = () => sessionStorage.getItem(SESSION_KEY) || ''
+
+async function api(method, body, query = '') {
+  const r = await fetch(`/api/delivery/admin${query}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${getPw()}` },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  })
+  const json = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(json.error || `Error ${r.status}`)
+  return json
+}
+
+// Client-side downscale so clients never receive the original file before claiming.
+async function makePreview(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
+  const scale = Math.min(1, PREVIEW_PX / Math.max(bmp.width, bmp.height))
+  const w = Math.round(bmp.width * scale)
+  const h = Math.round(bmp.height * scale)
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  canvas.getContext('2d').drawImage(bmp, 0, 0, w, h)
+  bmp.close()
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.82))
+  return { blob, w, h }
+}
+
+const safeName = n => n.replace(/[^\w.\-]+/g, '_')
+const linkFor = token => `${window.location.origin}/delivery/${token}`
+
+export default function DeliveryAdmin() {
+  const [authed, setAuthed] = useState(false)
+  const [password, setPassword] = useState('')
+  const [msg, setMsg] = useState('')
+  const [list, setList] = useState([])
+  const [openToken, setOpenToken] = useState(null)
+
+  const refresh = useCallback(() => api('GET').then(setList).catch(e => setMsg(e.message)), [])
+
+  useEffect(() => {
+    if (!getPw()) return
+    fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: getPw() }) })
+      .then(r => { if (r.ok) { setAuthed(true); refresh() } else sessionStorage.removeItem(SESSION_KEY) })
+  }, [refresh])
+
+  async function login(e) {
+    e.preventDefault()
+    const r = await fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) })
+    if (!r.ok) { setMsg('Wrong password.'); return }
+    sessionStorage.setItem(SESSION_KEY, password)
+    setAuthed(true); setMsg(''); refresh()
+  }
+
+  if (!authed) {
+    return (
+      <div className={s.page}>
+        <form onSubmit={login} className={s.login}>
+          <div className={s.eyebrow}>Delivery — Admin</div>
+          <input className={s.input} type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} autoFocus autoComplete="current-password" aria-label="Password" />
+          <button className={s.cta}>Enter →</button>
+          {msg && <span className={s.err}>{msg}</span>}
+        </form>
+      </div>
+    )
+  }
+
+  if (openToken) {
+    return <GalleryEditor token={openToken} onBack={() => { setOpenToken(null); refresh() }} />
+  }
+
+  return (
+    <div className={s.page}>
+      <header className={s.adminHead}>
+        <div className={s.eyebrow}>Delivery — Admin</div>
+        <a href="/links/admin" className={s.linkBtn}>Links admin →</a>
+      </header>
+
+      <CreateForm onCreated={g => { refresh(); setOpenToken(g.token) }} />
+
+      {msg && <p className={s.err}>{msg}</p>}
+
+      <div className={s.adminList}>
+        <div className={s.eyebrow}>Deliveries ({list.length})</div>
+        {list.length === 0 && <p className={s.muted}>No deliveries yet.</p>}
+        {list.map(g => (
+          <div key={g.token} className={s.row}>
+            <button className={s.rowMain} onClick={() => setOpenToken(g.token)}>
+              <span className={s.rowType}>{g.type === 'photos' ? 'Photos' : 'Video'}</span>
+              <span className={s.rowTitle}>{g.title}{g.client && <span className={s.muted}> · {g.client}</span>}</span>
+              <span className={s.muted}>
+                {g.count} file{g.count !== 1 ? 's' : ''}
+                {g.type === 'photos' && ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`}
+                {g.type === 'video' && ` · ${g.commentCount} comments`}
+              </span>
+            </button>
+            <CopyLink token={g.token} />
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function CopyLink({ token }) {
+  const [done, setDone] = useState(false)
+  return (
+    <button className={s.ghost} onClick={() => { navigator.clipboard.writeText(linkFor(token)); setDone(true); setTimeout(() => setDone(false), 1500) }}>
+      {done ? 'Copied ✓' : 'Copy link'}
+    </button>
+  )
+}
+
+function CreateForm({ onCreated }) {
+  const [type, setType] = useState('photos')
+  const [title, setTitle] = useState('')
+  const [client, setClient] = useState('')
+  const [limit, setLimit] = useState(10)
+  const [err, setErr] = useState('')
+
+  async function submit(e) {
+    e.preventDefault()
+    try {
+      const g = await api('POST', { action: 'create', type, title, client, limit: type === 'photos' ? limit : 0 })
+      setTitle(''); setClient('')
+      onCreated(g)
+    } catch (e) { setErr(e.message) }
+  }
+
+  return (
+    <form className={s.createForm} onSubmit={submit}>
+      <div className={s.eyebrow}>New delivery</div>
+      <div className={s.segment} role="radiogroup" aria-label="Delivery type">
+        {['photos', 'video'].map(t => (
+          <button type="button" key={t} role="radio" aria-checked={type === t} className={type === t ? s.cta : s.ghost} onClick={() => setType(t)}>
+            {t === 'photos' ? 'Photo gallery' : 'Video review'}
+          </button>
+        ))}
+      </div>
+      <input className={s.input} placeholder="Title (e.g. Fairmont Udaipur — Stills)" value={title} onChange={e => setTitle(e.target.value)} required aria-label="Title" />
+      <input className={s.input} placeholder="Client name" value={client} onChange={e => setClient(e.target.value)} aria-label="Client name" />
+      {type === 'photos' && (
+        <label className={s.fieldLabel}>
+          Max photos client can download (0 = unlimited)
+          <input className={s.input} type="number" min="0" value={limit} onChange={e => setLimit(e.target.value)} />
+        </label>
+      )}
+      <div className={s.formRow}>
+        {err && <span className={s.err}>{err}</span>}
+        <button className={s.cta}>Create →</button>
+      </div>
+    </form>
+  )
+}
+
+function GalleryEditor({ token, onBack }) {
+  const [g, setG] = useState(null)
+  const [uploads, setUploads] = useState([]) // {name, pct, error}
+  const [err, setErr] = useState('')
+
+  const load = useCallback(() => api('GET', null, `?token=${token}`).then(setG).catch(e => setErr(e.message)), [token])
+  useEffect(() => { load() }, [load])
+
+  if (!g) return <div className={s.page}><p className={s.center}>{err || 'Loading…'}</p></div>
+
+  const { meta, items, claimed, comments } = g
+  const claimedSet = new Set(claimed)
+  const isPhotos = meta.type === 'photos'
+
+  const setUp = (name, patch) => setUploads(u => u.map(x => (x.name === name ? { ...x, ...patch } : x)))
+
+  async function uploadOne(file) {
+    const base = `delivery/${token}`
+    const opts = extra => ({
+      access: 'public',
+      handleUploadUrl: '/api/delivery/upload',
+      clientPayload: getPw(),
+      multipart: file.size > 50 * 1024 * 1024,
+      ...extra,
+    })
+    try {
+      if (isPhotos) {
+        const { blob, w, h } = await makePreview(file)
+        const orig = await upload(`${base}/orig/${safeName(file.name)}`, file, opts({
+          onUploadProgress: p => setUp(file.name, { pct: Math.round(p.percentage * 0.9) }),
+        }))
+        const prev = await upload(`${base}/prev/${safeName(file.name)}.jpg`, blob, { ...opts(), multipart: false, contentType: 'image/jpeg' })
+        await api('POST', { action: 'addItem', token, item: { name: file.name, original: orig.url, download: orig.downloadUrl, preview: prev.url, w, h } })
+      } else {
+        const v = await upload(`${base}/video/${safeName(file.name)}`, file, opts({
+          onUploadProgress: p => setUp(file.name, { pct: Math.round(p.percentage) }),
+        }))
+        await api('POST', { action: 'addItem', token, item: { name: file.name, url: v.url } })
+      }
+      setUp(file.name, { pct: 100, done: true })
+    } catch (e) {
+      setUp(file.name, { error: e.message || 'Failed' })
+    }
+  }
+
+  async function onFiles(e) {
+    const files = [...e.target.files]
+    e.target.value = ''
+    setUploads(u => [...u, ...files.map(f => ({ name: f.name, pct: 0 }))])
+    // 3 at a time
+    const queue = [...files]
+    await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
+      while (queue.length) await uploadOne(queue.shift())
+    }))
+    load()
+  }
+
+  const act = async (body, confirmText) => {
+    if (confirmText && !confirm(confirmText)) return
+    try { await api('POST', { token, ...body }); await load() } catch (e) { setErr(e.message) }
+  }
+
+  async function saveMeta(e) {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget)
+    await act({ action: 'update', title: f.get('title'), client: f.get('client'), limit: f.get('limit') ?? 0 })
+  }
+
+  return (
+    <div className={s.page}>
+      <header className={s.adminHead}>
+        <button className={s.linkBtn} onClick={onBack}>← All deliveries</button>
+        <div className={s.formRow}>
+          <a className={s.ghost} href={`/delivery/${token}`} target="_blank" rel="noopener noreferrer">Open client view ↗</a>
+          <CopyLink token={token} />
+        </div>
+      </header>
+
+      <form className={s.createForm} onSubmit={saveMeta} key={meta.title + meta.client + meta.limit}>
+        <div className={s.eyebrow}>{isPhotos ? 'Photo gallery' : 'Video review'} · {linkFor(token)}</div>
+        <input className={s.input} name="title" defaultValue={meta.title} aria-label="Title" />
+        <input className={s.input} name="client" defaultValue={meta.client} placeholder="Client name" aria-label="Client name" />
+        {isPhotos && (
+          <label className={s.fieldLabel}>
+            Download limit (0 = unlimited) · {claimed.length} used
+            <input className={s.input} name="limit" type="number" min="0" defaultValue={meta.limit} />
+          </label>
+        )}
+        <div className={s.formRow}>
+          {err && <span className={s.err}>{err}</span>}
+          <button className={s.cta}>Save</button>
+        </div>
+      </form>
+
+      <section className={s.adminList}>
+        <label className={s.drop}>
+          <input type="file" multiple={isPhotos} accept={isPhotos ? 'image/jpeg,image/png,image/webp' : 'video/*'} onChange={onFiles} hidden />
+          + Upload {isPhotos ? 'photos (JPEG / PNG)' : 'video (MP4 / H.264 recommended)'}
+        </label>
+        {uploads.length > 0 && (
+          <div className={s.uploads}>
+            {uploads.map(u => (
+              <div key={u.name} className={s.uploadRow}>
+                <span>{u.name}</span>
+                <span className={u.error ? s.err : s.muted}>{u.error || (u.done ? 'Done ✓' : `${u.pct}%`)}</span>
+              </div>
+            ))}
+            <button className={s.linkBtn} onClick={() => setUploads(u => u.filter(x => !x.done))}>Clear finished</button>
+          </div>
+        )}
+      </section>
+
+      {isPhotos ? (
+        <section className={s.adminList}>
+          <div className={s.formRow} style={{ justifyContent: 'space-between' }}>
+            <div className={s.eyebrow}>{items.length} photos · {claimed.length} downloaded</div>
+            {claimed.length > 0 && <button className={s.linkBtn} onClick={() => act({ action: 'resetClaims' }, 'Reset downloads? The client gets their full allowance back.')}>Reset downloads</button>}
+          </div>
+          <div className={s.adminGrid}>
+            {items.map(i => (
+              <figure key={i.id} className={`${s.tile} ${claimedSet.has(i.id) ? s.sel : ''}`}>
+                <img src={i.preview} alt={i.name} loading="lazy" />
+                {claimedSet.has(i.id) && <span className={s.badge}>Downloaded</span>}
+                <button className={s.pick} onClick={() => act({ action: 'deleteItem', id: i.id }, `Delete ${i.name}?`)} aria-label={`Delete ${i.name}`}>×</button>
+              </figure>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <section className={s.adminList}>
+          {items.map(i => (
+            <div key={i.id} className={s.row}>
+              <span className={s.rowTitle}>{i.name}</span>
+              <button className={s.ghost} onClick={() => act({ action: 'deleteItem', id: i.id }, `Delete ${i.name} and its file?`)}>Delete</button>
+            </div>
+          ))}
+          {items.length > 0 && (
+            <VideoReview
+              token={token}
+              data={{ items, comments }}
+              setData={updater => setG(prev => ({ ...prev, ...updater({ items: prev.items, comments: prev.comments }) }))}
+              admin={c => (
+                <div className={s.formRow} style={{ justifyContent: 'flex-start', marginTop: 8 }}>
+                  <button className={s.linkBtn} onClick={() => act({ action: 'resolveComment', id: c.id, resolved: !c.resolved })}>{c.resolved ? 'Reopen' : 'Resolve'}</button>
+                  <button className={s.linkBtn} onClick={() => act({ action: 'deleteComment', id: c.id }, 'Delete comment?')}>Delete</button>
+                </div>
+              )}
+            />
+          )}
+        </section>
+      )}
+
+      <section className={s.adminList}>
+        <button className={s.ghost} onClick={async () => {
+          if (!confirm(`Permanently delete "${meta.title}" and all its files? This cannot be undone.`)) return
+          await api('POST', { action: 'deleteGallery', token }); onBack()
+        }}>Delete delivery</button>
+      </section>
+    </div>
+  )
+}
