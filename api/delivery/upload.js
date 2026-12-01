@@ -7,7 +7,6 @@ export default async function handler(req, res) {
   try {
     const result = await handleUpload({
       body: req.body,
-      token: process.env.DELIVERY_READ_WRITE_TOKEN, // Singapore store (closest to Bali)
       request: req,
       onBeforeGenerateToken: async (pathname, clientPayload) => {
         if (!process.env.ADMIN_PASSWORD || clientPayload !== process.env.ADMIN_PASSWORD) {

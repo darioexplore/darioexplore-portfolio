@@ -3,7 +3,6 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { del } from '@vercel/blob'
 import { redis, K, isAdmin, loadGallery } from '../_delivery.js'
 
-const BLOB = { token: process.env.DELIVERY_READ_WRITE_TOKEN }
 const blobUrls = item => [item.preview, item.original, item.url].filter(Boolean)
 
 export default async function handler(req, res) {
@@ -76,7 +75,7 @@ export default async function handler(req, res) {
         const raw = await redis.hget(K.items(token), b.id)
         if (raw) {
           const item = typeof raw === 'string' ? JSON.parse(raw) : raw
-          await del(blobUrls(item), BLOB).catch(() => {})
+          await del(blobUrls(item)).catch(() => {})
           await redis.hdel(K.items(token), b.id)
           await redis.srem(K.claimed(token), b.id)
         }
@@ -104,7 +103,7 @@ export default async function handler(req, res) {
         const g = await loadGallery(token)
         if (g) {
           const urls = g.items.flatMap(blobUrls)
-          if (urls.length) await del(urls, BLOB).catch(() => {})
+          if (urls.length) await del(urls).catch(() => {})
         }
         await redis.del(K.gallery(token), K.items(token), K.claimed(token), K.comments(token))
         await redis.srem(K.index, token)
