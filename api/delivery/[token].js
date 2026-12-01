@@ -1,6 +1,6 @@
 // Public client endpoint: view gallery, claim photos, leave video comments.
 import { randomUUID } from 'node:crypto'
-import { redis, K, loadGallery, publicView, CLAIM_LUA, cleanDrawing, nameKey, rememberPerson } from '../_delivery.js'
+import { redis, K, loadGallery, publicView, CLAIM_LUA, cleanDrawing, nameKey, rememberPerson, groupApprovals, approvalState, notifyDario } from '../_delivery.js'
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
@@ -64,6 +64,28 @@ export default async function handler(req, res) {
     const approval = { itemId, name, at: Date.now() }
     await redis.hset(K.approvals(req.query.token), { [key]: JSON.stringify(approval) })
     await rememberPerson(req.query.token, name, req.body.email)
+
+    // Email Dario: who approved, which version, and whether it's now final.
+    const idx = g.items.findIndex(i => i.id === itemId)
+    const label = `V${g.items[idx].version ?? idx + 1}`
+    const list = groupApprovals(await redis.hgetall(K.approvals(req.query.token)))[itemId]
+    const state = approvalState(list, g.meta.approvers || [])
+    const already = (g.approvals[itemId] || []).some(a => a.key === key)
+    if (!already) {
+      await notifyDario({
+        subject: state.final && (g.meta.approvers || []).length
+          ? `✓ Final approval: ${g.meta.title} ${label}`
+          : `✓ ${name} approved ${g.meta.title} ${label}`,
+        lines: [
+          `${name}${g.meta.client ? ` (${g.meta.client})` : ''} approved ${label} of "${g.meta.title}".`,
+          state.final
+            ? ((g.meta.approvers || []).length ? 'All required approvers have now approved. This version is final.' : 'This version is approved.')
+            : `Still waiting for: ${state.waiting.join(', ')}.`,
+          `Approved by so far: ${list.map(a => a.name).join(', ')}.`,
+        ],
+        link: `https://${req.headers.host || 'www.darioexplore.com'}/delivery/admin`,
+      })
+    }
     return res.json({ ...approval, key })
   }
 

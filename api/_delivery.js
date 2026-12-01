@@ -155,3 +155,28 @@ export async function rememberPerson(token, name, email) {
   if (prev && (!valid || prev.email === clean)) return
   await redis.hset(K.people(token), { [key]: JSON.stringify({ name: String(name).trim().slice(0, 60), email: valid ? clean : prev?.email || '', at: prev?.at || Date.now() }) })
 }
+
+// ── Email to Dario (Resend). No-op until RESEND_API_KEY + NOTIFY_EMAIL are set. ──
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+export async function notifyDario({ subject, lines, link }) {
+  const key = process.env.RESEND_API_KEY, to = process.env.NOTIFY_EMAIL
+  if (!key || !to) return false
+  const html = `<div style="font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#0E0C0B">
+    ${lines.map(l => `<p style="margin:0 0 10px">${esc(l)}</p>`).join('')}
+    ${link ? `<p style="margin:18px 0 0"><a href="${esc(link)}" style="background:#C0392B;color:#fff;padding:10px 16px;text-decoration:none;display:inline-block">Open delivery</a></p>` : ''}
+  </div>`
+  try {
+    const r = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ from: 'Delivery <onboarding@resend.dev>', to: [to], subject, html }),
+      signal: AbortSignal.timeout(5000),
+    })
+    if (!r.ok) console.error('[notify] resend', r.status, await r.text())
+    return r.ok
+  } catch (e) {
+    console.error('[notify]', e.message)
+    return false
+  }
+}
