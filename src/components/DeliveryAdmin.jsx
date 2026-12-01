@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { upload } from '@vercel/blob/client'
+import { faststart } from '../utils/faststart'
 import s from './Delivery.module.css'
 import VideoReview from './VideoReview'
 
@@ -220,7 +221,9 @@ function GalleryEditor({ token, onBack }) {
         const { w, h } = prev
         await api('POST', { action: 'addItem', token, item: { name: file.name, original: orig.url, download: orig.downloadUrl, preview: prev.url, w, h } })
       } else {
-        const v = await upload(`${base}/video/${safeName(file.name)}`, file, opts({
+        setUp(file.name, { pct: 0, note: 'Optimizing for instant playback…' })
+        const body = await faststart(file) // index first → plays before fully downloaded
+        const v = await upload(`${base}/video/${safeName(file.name)}`, body, opts({
           onUploadProgress: p => setUp(file.name, { pct: Math.round(p.percentage) }),
         }))
         await api('POST', { action: 'addItem', token, item: { name: file.name, url: v.url } })
@@ -290,7 +293,7 @@ function GalleryEditor({ token, onBack }) {
             {uploads.map(u => (
               <div key={u.name} className={s.uploadRow}>
                 <span>{u.name}</span>
-                <span className={u.error ? s.err : s.muted}>{u.error || (u.done ? 'Done ✓' : `${u.pct}%`)}</span>
+                <span className={u.error ? s.err : s.muted}>{u.error || (u.done ? 'Done ✓' : u.pct === 0 && u.note ? u.note : `${u.pct}%`)}</span>
               </div>
             ))}
             <button className={s.linkBtn} onClick={() => setUploads(u => u.filter(x => !x.done))}>Clear finished</button>
