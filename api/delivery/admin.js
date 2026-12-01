@@ -3,6 +3,8 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { del } from '@vercel/blob'
 import { redis, K, isAdmin, loadGallery } from '../_delivery.js'
 
+const parse = v => (typeof v === 'string' ? JSON.parse(v) : v)
+const coverOf = item => item.preview || item.url || null
 const blobUrls = item => [item.preview, item.original, item.url].filter(Boolean)
 
 export default async function handler(req, res) {
@@ -23,7 +25,14 @@ export default async function handler(req, res) {
           redis.scard(K.claimed(token)),
           redis.hlen(K.comments(token)),
         ])
-        return meta && { ...meta, count, claimedCount: claimed, commentCount: comments }
+        if (!meta) return null
+        let cover = meta.cover
+        if (!cover && count > 0) {
+          const [, fields] = await redis.hscan(K.items(token), 0, { count: 2 })
+          const item = fields?.[1] && parse(fields[1])
+          cover = item ? coverOf(item) : null
+        }
+        return { ...meta, cover, count, claimedCount: claimed, commentCount: comments }
       }))
       return res.json(list.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt))
     }
@@ -68,18 +77,36 @@ export default async function handler(req, res) {
           ...(i.original ? { original: i.original, download: i.download || i.original, preview: i.preview, w: i.w, h: i.h } : {}),
         }
         await redis.hset(K.items(token), { [item.id]: JSON.stringify(item) })
+        const meta = await redis.get(K.gallery(token))
+        if (meta && !meta.cover) await redis.set(K.gallery(token), { ...meta, cover: coverOf(item), coverId: item.id })
         return res.status(201).json(item)
       }
 
-      case 'deleteItem': {
-        const raw = await redis.hget(K.items(token), b.id)
-        if (raw) {
-          const item = typeof raw === 'string' ? JSON.parse(raw) : raw
-          await del(blobUrls(item)).catch(() => {})
-          await redis.hdel(K.items(token), b.id)
-          await redis.srem(K.claimed(token), b.id)
+      case 'deleteItem':
+      case 'deleteItems': {
+        const ids = (b.ids ?? [b.id]).filter(Boolean).slice(0, 1000)
+        if (!ids.length) return res.json({ ok: true })
+        const raws = (await redis.hmget(K.items(token), ...ids)) || {}
+        const items = Object.values(raws).filter(Boolean).map(parse)
+        const urls = items.flatMap(blobUrls)
+        if (urls.length) await del(urls).catch(() => {})
+        await redis.hdel(K.items(token), ...ids)
+        await redis.srem(K.claimed(token), ...ids)
+        const meta = await redis.get(K.gallery(token))
+        if (meta && ids.includes(meta.coverId)) {
+          const { cover, coverId, ...rest } = meta
+          await redis.set(K.gallery(token), rest)
         }
-        return res.json({ ok: true })
+        return res.json({ ok: true, deleted: items.length })
+      }
+
+      case 'setCover': {
+        const raw = await redis.hget(K.items(token), b.id)
+        const meta = await redis.get(K.gallery(token))
+        if (!raw || !meta) return res.status(404).json({ error: 'Not found' })
+        const next = { ...meta, cover: coverOf(parse(raw)), coverId: b.id }
+        await redis.set(K.gallery(token), next)
+        return res.json(next)
       }
 
       case 'resetClaims':

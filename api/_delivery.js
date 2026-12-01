@@ -48,6 +48,7 @@ export function publicView({ meta, items, claimed, comments }) {
     title: meta.title,
     client: meta.client,
     limit: meta.limit,
+    cover: meta.type === 'photos' ? meta.cover || items[0]?.preview || null : null,
     claimed,
     items: items.map(i => meta.type === 'photos'
       ? { id: i.id, name: i.name, preview: i.preview, w: i.w, h: i.h,

@@ -237,3 +237,36 @@
 @media (max-width: 640px) {
   .rowMain { grid-template-columns: 1fr; gap: 4px; }
 }
+
+/* ── Client cover hero ── */
+.hero { position: relative; margin: -32px calc(-1 * clamp(16px, 4vw, 56px)) 0; height: min(86vh, 900px); overflow: hidden; background: var(--fg); }
+.heroImg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: heroIn 1.4s cubic-bezier(.22,1,.36,1); }
+.hero::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(14,12,11,.35), transparent 30%, transparent 55%, rgba(14,12,11,.65)); }
+.heroInner { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; justify-content: space-between; padding: 32px clamp(16px, 4vw, 56px) 48px; color: var(--warm-white); }
+.heroEyebrow { font-size: 10px; letter-spacing: .22em; text-transform: uppercase; color: var(--warm-white-dim); margin-bottom: 10px; }
+.heroCta { display: inline-block; margin-top: 22px; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--warm-white); border-bottom: 1px solid rgba(240,237,232,.5); padding-bottom: 4px; text-decoration: none; }
+@keyframes heroIn { from { transform: scale(1.06); opacity: .6; } }
+
+/* ── Admin cards ── */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 18px; }
+.card { border: 1px solid var(--rule); display: flex; flex-direction: column; transition: border-color .2s; }
+.card:hover { border-color: var(--rule-strong); }
+.cardCover { position: relative; aspect-ratio: 3 / 2; padding: 0; border: 0; background: var(--rule); cursor: pointer; overflow: hidden; }
+.cardCover img, .cardCover video { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .6s cubic-bezier(.22,1,.36,1); }
+.card:hover .cardCover img, .card:hover .cardCover video { transform: scale(1.03); }
+.cardEmpty { display: grid; place-items: center; height: 100%; font-size: 10px; letter-spacing: .18em; text-transform: uppercase; color: var(--muted); font-family: var(--font-mono); }
+.cardType { position: absolute; left: 10px; top: 10px; padding: 4px 8px; background: rgba(14,12,11,.65); color: #fff; font-family: var(--font-mono); font-size: 9px; letter-spacing: .18em; text-transform: uppercase; }
+.cardBody { display: flex; flex-direction: column; gap: 6px; padding: 14px; }
+.cardTitle { text-align: left; background: none; border: 0; padding: 0; font-family: var(--font-display); font-size: 15px; text-transform: uppercase; color: var(--fg); cursor: pointer; line-height: 1.1; }
+.cardTitle:hover { color: var(--accent); }
+.cardActions { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.cardActions .ghost { padding: 8px 12px; }
+
+/* ── Admin photo manager ── */
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.adminTile { cursor: pointer; user-select: none; }
+.adminTile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.check { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; display: grid; place-items: center; border: 1.5px solid rgba(255,255,255,.85); background: rgba(14,12,11,.25); color: #fff; font-size: 13px; opacity: 0; transition: opacity .15s; }
+.adminTile:hover .check, .checkOn { opacity: 1; }
+.checkOn { background: var(--accent); border-color: var(--accent); }
+.coverTag { position: absolute; left: 8px; top: 8px; padding: 3px 7px; background: var(--fg); color: var(--warm-white); font-size: 9px; letter-spacing: .16em; text-transform: uppercase; }

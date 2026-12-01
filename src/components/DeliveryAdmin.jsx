@@ -46,6 +46,13 @@ export default function DeliveryAdmin() {
 
   const refresh = useCallback(() => api('GET').then(setList).catch(e => setMsg(e.message)), [])
 
+  async function deleteGallery(g) {
+    if (!confirm(`Permanently delete "${g.title}" and all ${g.count} files? This cannot be undone.`)) return
+    setList(l => l.filter(x => x.token !== g.token))
+    try { await api('POST', { action: 'deleteGallery', token: g.token }) } catch (e) { setMsg(e.message) }
+    refresh()
+  }
+
   useEffect(() => {
     if (!getPw()) return
     fetch('/api/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: getPw() }) })
@@ -91,20 +98,34 @@ export default function DeliveryAdmin() {
       <div className={s.adminList}>
         <div className={s.eyebrow}>Deliveries ({list.length})</div>
         {list.length === 0 && <p className={s.muted}>No deliveries yet.</p>}
-        {list.map(g => (
-          <div key={g.token} className={s.row}>
-            <button className={s.rowMain} onClick={() => setOpenToken(g.token)}>
-              <span className={s.rowType}>{g.type === 'photos' ? 'Photos' : 'Video'}</span>
-              <span className={s.rowTitle}>{g.title}{g.client && <span className={s.muted}> · {g.client}</span>}</span>
-              <span className={s.muted}>
-                {g.count} file{g.count !== 1 ? 's' : ''}
-                {g.type === 'photos' && ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`}
-                {g.type === 'video' && ` · ${g.commentCount} comments`}
-              </span>
-            </button>
-            <CopyLink token={g.token} />
-          </div>
-        ))}
+        <div className={s.cards}>
+          {list.map(g => (
+            <article key={g.token} className={s.card}>
+              <button className={s.cardCover} onClick={() => setOpenToken(g.token)} aria-label={`Open ${g.title}`}>
+                {g.cover
+                  ? (g.type === 'photos'
+                    ? <img src={g.cover} alt="" loading="lazy" />
+                    : <video src={`${g.cover}#t=1`} preload="metadata" muted playsInline />)
+                  : <span className={s.cardEmpty}>No files yet</span>}
+                <span className={s.cardType}>{g.type === 'photos' ? 'Photos' : 'Video'}</span>
+              </button>
+              <div className={s.cardBody}>
+                <button className={s.cardTitle} onClick={() => setOpenToken(g.token)}>{g.title}</button>
+                <div className={s.muted}>
+                  {g.client && <>{g.client} · </>}
+                  {g.count} file{g.count !== 1 ? 's' : ''}
+                  {g.type === 'photos' && ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`}
+                  {g.type === 'video' && ` · ${g.commentCount} comment${g.commentCount !== 1 ? 's' : ''}`}
+                </div>
+                <div className={s.cardActions}>
+                  <CopyLink token={g.token} />
+                  <a className={s.linkBtn} href={`/delivery/${g.token}`} target="_blank" rel="noopener noreferrer">View ↗</a>
+                  <button className={s.linkBtn} onClick={() => deleteGallery(g)}>Delete</button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
       </div>
     </div>
   )
@@ -223,8 +244,8 @@ function GalleryEditor({ token, onBack }) {
   }
 
   const act = async (body, confirmText) => {
-    if (confirmText && !confirm(confirmText)) return
-    try { await api('POST', { token, ...body }); await load() } catch (e) { setErr(e.message) }
+    if (confirmText && !confirm(confirmText)) return false
+    try { await api('POST', { token, ...body }); await load(); return true } catch (e) { setErr(e.message); return false }
   }
 
   async function saveMeta(e) {
@@ -278,21 +299,7 @@ function GalleryEditor({ token, onBack }) {
       </section>
 
       {isPhotos ? (
-        <section className={s.adminList}>
-          <div className={s.formRow} style={{ justifyContent: 'space-between' }}>
-            <div className={s.eyebrow}>{items.length} photos · {claimed.length} downloaded</div>
-            {claimed.length > 0 && <button className={s.linkBtn} onClick={() => act({ action: 'resetClaims' }, 'Reset downloads? The client gets their full allowance back.')}>Reset downloads</button>}
-          </div>
-          <div className={s.adminGrid}>
-            {items.map(i => (
-              <figure key={i.id} className={`${s.tile} ${claimedSet.has(i.id) ? s.sel : ''}`}>
-                <img src={i.preview} alt={i.name} loading="lazy" />
-                {claimedSet.has(i.id) && <span className={s.badge}>Downloaded</span>}
-                <button className={s.pick} onClick={() => act({ action: 'deleteItem', id: i.id }, `Delete ${i.name}?`)} aria-label={`Delete ${i.name}`}>×</button>
-              </figure>
-            ))}
-          </div>
-        </section>
+        <PhotoManager token={token} meta={meta} items={items} claimedSet={claimedSet} act={act} />
       ) : (
         <section className={s.adminList}>
           {items.map(i => (
@@ -324,5 +331,82 @@ function GalleryEditor({ token, onBack }) {
         }}>Delete delivery</button>
       </section>
     </div>
+  )
+}
+
+function PhotoManager({ token, meta, items, claimedSet, act }) {
+  const [sel, setSel] = useState(new Set())
+  const [filter, setFilter] = useState('all') // all | downloaded | not
+  const [lastIdx, setLastIdx] = useState(null)
+
+  const shown = items.filter(i => filter === 'all' || (filter === 'downloaded') === claimedSet.has(i.id))
+  const toggle = (id, idx, shift) => {
+    setSel(prev => {
+      const next = new Set(prev)
+      if (shift && lastIdx !== null) {
+        const [a, b] = [Math.min(lastIdx, idx), Math.max(lastIdx, idx)]
+        shown.slice(a, b + 1).forEach(i => next.add(i.id))
+      } else if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+    setLastIdx(idx)
+  }
+  const selIds = [...sel].filter(id => items.some(i => i.id === id))
+  const allShownSelected = shown.length > 0 && shown.every(i => sel.has(i.id))
+
+  async function bulkDelete() {
+    if (await act({ action: 'deleteItems', ids: selIds }, `Delete ${selIds.length} photo${selIds.length > 1 ? 's' : ''}? Files are removed permanently.`)) setSel(new Set())
+  }
+
+  return (
+    <section className={s.adminList}>
+      <div className={s.toolbar}>
+        <div className={s.eyebrow} style={{ margin: 0 }}>{items.length} photos · {claimedSet.size} downloaded</div>
+        <div className={s.segment}>
+          {[['all', 'All'], ['downloaded', 'Downloaded'], ['not', 'Not downloaded']].map(([k, label]) => (
+            <button key={k} className={filter === k ? s.cta : s.ghost} onClick={() => setFilter(k)}>{label}</button>
+          ))}
+        </div>
+        <span className={s.spacer} />
+        {claimedSet.size > 0 && <button className={s.linkBtn} onClick={() => act({ action: 'resetClaims' }, 'Reset downloads? The client gets their full allowance back.')}>Reset downloads</button>}
+      </div>
+
+      <div className={s.toolbar}>
+        <button className={s.ghost} onClick={() => setSel(allShownSelected ? new Set() : new Set(shown.map(i => i.id)))}>
+          {allShownSelected ? 'Unselect all' : 'Select all'}
+        </button>
+        {selIds.length > 0 && <>
+          <span className={s.muted}>{selIds.length} selected</span>
+          {selIds.length === 1 && <button className={s.ghost} onClick={() => act({ action: 'setCover', id: selIds[0] })}>Set as cover</button>}
+          <button className={s.ghost} onClick={() => setSel(new Set())}>Clear</button>
+          <button className={s.cta} onClick={bulkDelete}>Delete {selIds.length}</button>
+        </>}
+        {selIds.length === 0 && <span className={s.muted}>Click photos to select · Shift-click for a range</span>}
+      </div>
+
+      <div className={s.adminGrid}>
+        {shown.map((i, idx) => {
+          const on = sel.has(i.id)
+          return (
+            <figure
+              key={i.id}
+              className={`${s.tile} ${s.adminTile} ${on ? s.sel : ''}`}
+              onClick={e => toggle(i.id, idx, e.shiftKey)}
+              role="checkbox"
+              aria-checked={on}
+              tabIndex={0}
+              onKeyDown={e => (e.key === ' ' || e.key === 'Enter') && (e.preventDefault(), toggle(i.id, idx, e.shiftKey))}
+              title={i.name}
+            >
+              <img src={i.preview} alt={i.name} loading="lazy" draggable={false} />
+              <span className={`${s.check} ${on ? s.checkOn : ''}`}>{on ? '✓' : ''}</span>
+              {meta.coverId === i.id && <span className={s.coverTag}>Cover</span>}
+              {claimedSet.has(i.id) && <span className={s.badge}>↓ Downloaded</span>}
+            </figure>
+          )
+        })}
+      </div>
+    </section>
   )
 }

@@ -18,13 +18,28 @@ export default function Delivery({ token }) {
 
   return (
     <div className={s.page}>
-      <header className={s.header}>
-        <span className={s.brand}>Dario Viegas<span className={s.dot}>.</span></span>
-        <div>
-          {data.client && <div className={s.eyebrow}>{data.client}</div>}
-          <h1 className={s.title}>{data.title}</h1>
-        </div>
-      </header>
+      {data.cover ? (
+        <header className={s.hero}>
+          <img src={data.cover} alt="" className={s.heroImg} />
+          <div className={s.heroInner}>
+            <span className={s.brand}>Dario Viegas<span className={s.dot}>.</span></span>
+            <div>
+              {data.client && <div className={s.heroEyebrow}>{data.client}</div>}
+              <h1 className={s.title}>{data.title}</h1>
+              <a href="#gallery" className={s.heroCta}>View gallery ↓</a>
+            </div>
+          </div>
+        </header>
+      ) : (
+        <header className={s.header}>
+          <span className={s.brand}>Dario Viegas<span className={s.dot}>.</span></span>
+          <div>
+            {data.client && <div className={s.eyebrow}>{data.client}</div>}
+            <h1 className={s.title}>{data.title}</h1>
+          </div>
+        </header>
+      )}
+      <div id="gallery" />
       {data.type === 'photos'
         ? <PhotoGallery token={token} data={data} setData={setData} />
         : <VideoReview token={token} data={data} setData={setData} />}
