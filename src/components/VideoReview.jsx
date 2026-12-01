@@ -393,39 +393,77 @@ function Player({ token, video, comments: all, setData, admin, onReply }) {
         <div className={s.eyebrow}>{comments.length} comment{comments.length !== 1 ? 's' : ''}</div>
         {comments.length === 0 && <p className={s.muted}>Step through frames with ← →, pause, draw on the frame and leave a note.</p>}
         {comments.map(c => (
-          <div key={c.id} className={`${s.comment} ${c.resolved ? s.resolved : ''} ${activeComment?.id === c.id ? s.commentOn : ''}`}>
-            <button className={s.time} onClick={() => openComment(c)}>{timecode(c.t, fps).slice(3)}</button>
-            <div className={s.commentBody}>
-              <div className={s.commentName}>{c.name}{c.drawing && ' · ✎'}{c.resolved && ' · Resolved'}</div>
-              <p>{c.text}</p>
-              {repliesOf(c.id).map(r => (
-                <div key={r.id} className={`${s.reply} ${r.admin ? s.replyAdmin : ''}`}>
-                  <div className={s.commentName}>{r.admin ? <span className={s.adminBadge}>Dario</span> : r.name}</div>
-                  <p>{r.text}</p>
-                  {admin && admin(r)}
+          <article key={c.id} className={`${s.thread} ${c.resolved ? s.resolved : ''} ${activeComment?.id === c.id ? s.threadOn : ''}`}>
+            <Message c={c} admin={admin} stamp={
+              <button className={s.stampChip} onClick={() => openComment(c)} title="Jump to this frame">
+                ▶ {timecode(c.t, fps).slice(3)}{c.drawing && ' ✎'}
+              </button>
+            } />
+            {repliesOf(c.id).length > 0 && (
+              <div className={s.replies}>
+                {repliesOf(c.id).map(r => <Message key={r.id} c={r} admin={admin} />)}
+              </div>
+            )}
+            {replyTo === c.id ? (
+              <div className={s.composer}>
+                {!onReply && !name && (
+                  <input className={s.input} placeholder="Your name" value={name} onChange={e => setName(e.target.value)} maxLength={60} aria-label="Your name" />
+                )}
+                <textarea
+                  className={s.textarea}
+                  rows={2}
+                  autoFocus
+                  placeholder="Write a reply…"
+                  value={replyText}
+                  onChange={e => setReplyText(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) sendReply(c) }}
+                  maxLength={2000}
+                  aria-label="Reply"
+                />
+                <div className={s.formRow}>
+                  <span className={s.hint}>⌘ + Enter to send</span>
+                  <button type="button" className={s.ghost} onClick={() => { setReplyTo(null); setReplyText('') }}>Cancel</button>
+                  <button type="button" className={s.cta} disabled={replyBusy || !replyText.trim()} onClick={() => sendReply(c)}>{replyBusy ? 'Sending…' : 'Send'}</button>
                 </div>
-              ))}
-              {replyTo === c.id ? (
-                <div className={s.replyForm}>
-                  {!onReply && !name && (
-                    <input className={s.input} placeholder="Your name" value={name} onChange={e => setName(e.target.value)} maxLength={60} aria-label="Your name" />
-                  )}
-                  <textarea className={s.textarea} rows={2} autoFocus placeholder="Write a reply…" value={replyText} onChange={e => setReplyText(e.target.value)} maxLength={2000} aria-label="Reply" />
-                  <div className={s.formRow}>
-                    <button type="button" className={s.ghost} onClick={() => { setReplyTo(null); setReplyText('') }}>Cancel</button>
-                    <button type="button" className={s.cta} disabled={replyBusy || !replyText.trim()} onClick={() => sendReply(c)}>{replyBusy ? 'Sending…' : 'Reply'}</button>
-                  </div>
-                </div>
-              ) : (
-                <div className={s.commentActions}>
-                  <button className={s.linkBtn} onClick={() => { setReplyTo(c.id); setReplyText('') }}>Reply</button>
-                  {admin && admin(c)}
-                </div>
-              )}
-            </div>
-          </div>
+              </div>
+            ) : (
+              <button className={s.replyBtn} onClick={() => { setReplyTo(c.id); setReplyText('') }}>
+                ↳ Reply{repliesOf(c.id).length > 0 && ` · ${repliesOf(c.id).length} ${repliesOf(c.id).length === 1 ? 'reply' : 'replies'}`}
+              </button>
+            )}
+          </article>
         ))}
       </aside>
     </>
+  )
+}
+
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60000)
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m}m ago`
+  const h = Math.round(m / 60)
+  if (h < 24) return `${h}h ago`
+  const d = Math.round(h / 24)
+  return d < 7 ? `${d}d ago` : new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+function Message({ c, stamp, admin }) {
+  const initials = (c.admin ? 'Dario' : c.name || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase()
+  return (
+    <div className={`${s.msg} ${c.admin ? s.msgDario : ''}`}>
+      <span className={s.avatar} aria-hidden="true">{initials}</span>
+      <div className={s.msgMain}>
+        <div className={s.msgHead}>
+          <span className={s.msgName}>{c.admin ? 'Dario' : c.name}</span>
+          {c.admin && <span className={s.adminBadge}>Creator</span>}
+          <span className={s.msgTime} title={new Date(c.createdAt).toLocaleString()}>{ago(c.createdAt)}</span>
+          {c.resolved && <span className={s.msgResolved}>✓ Resolved</span>}
+        </div>
+        {stamp}
+        <p className={s.msgText}>{c.text}</p>
+        {admin && <div className={s.msgAdmin}>{admin(c)}</div>}
+      </div>
+    </div>
   )
 }
