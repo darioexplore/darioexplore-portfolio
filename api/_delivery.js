@@ -69,3 +69,34 @@ if redis.call('SCARD', KEYS[1]) + new > tonumber(ARGV[1]) then return -1 end
 for i = 2, #ARGV do redis.call('SADD', KEYS[1], ARGV[i]) end
 return redis.call('SCARD', KEYS[1])
 `
+
+// ── Cloudflare R2 (via worker/index.js) ──────────────────────
+import { createHmac, randomBytes } from 'node:crypto'
+const R2_URL = (process.env.R2_WORKER_URL || '').replace(/\/$/, '')
+const encodeKey = key => key.split('/').map(encodeURIComponent).join('/')
+
+export function signedUrl(op, key, ttlSec = 12 * 3600) {
+  if (!R2_URL || !process.env.R2_UPLOAD_SECRET) throw new Error('File storage not configured (R2_WORKER_URL / R2_UPLOAD_SECRET)')
+  const exp = Math.floor(Date.now() / 1000) + ttlSec
+  const sig = createHmac('sha256', process.env.R2_UPLOAD_SECRET).update(`${op}:${key}:${exp}`).digest('hex')
+  return `${R2_URL}/${encodeKey(key)}?exp=${exp}&sig=${sig}`
+}
+
+// New random, unguessable key for an upload; returns where to PUT and the public URL.
+export function signUpload(token, kind, name) {
+  const safe = String(name || 'file').replace(/[^\w.\-]+/g, '_').slice(0, 120)
+  const key = `delivery/${token}/${kind}/${randomBytes(12).toString('base64url')}/${safe}`
+  return {
+    putUrl: `${signedUrl('put', key)}&filename=${encodeURIComponent(String(name || safe).slice(0, 200))}`,
+    url: `${R2_URL}/${encodeKey(key)}`,
+  }
+}
+
+// Deletes files we stored in R2 (other URLs, e.g. old Vercel Blob ones, are skipped).
+export async function deleteFiles(urls) {
+  const keys = urls.filter(u => R2_URL && u?.startsWith(R2_URL + '/'))
+    .map(u => decodeURIComponent(new URL(u).pathname.slice(1)))
+  for (let i = 0; i < keys.length; i += 20) {
+    await Promise.all(keys.slice(i, i + 20).map(k => fetch(signedUrl('del', k, 300), { method: 'DELETE' }).catch(() => {})))
+  }
+}

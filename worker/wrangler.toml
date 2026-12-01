@@ -1,0 +1,7 @@
+name = "darioexplore-delivery"
+main = "index.js"
+compatibility_date = "2026-11-01"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "darioexplore-delivery"

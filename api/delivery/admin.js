@@ -1,7 +1,6 @@
 // Admin endpoint for deliveries. Auth: "Authorization: Bearer <ADMIN_PASSWORD>".
 import { randomBytes, randomUUID } from 'node:crypto'
-import { del } from '@vercel/blob'
-import { redis, K, isAdmin, loadGallery } from '../_delivery.js'
+import { redis, K, isAdmin, loadGallery, signUpload, deleteFiles } from '../_delivery.js'
 
 const parse = v => (typeof v === 'string' ? JSON.parse(v) : v)
 const coverOf = item => item.preview || item.url || null
@@ -89,7 +88,7 @@ export default async function handler(req, res) {
         const raws = (await redis.hmget(K.items(token), ...ids)) || {}
         const items = Object.values(raws).filter(Boolean).map(parse)
         const urls = items.flatMap(blobUrls)
-        if (urls.length) await del(urls).catch(() => {})
+        if (urls.length) await deleteFiles(urls)
         await redis.hdel(K.items(token), ...ids)
         await redis.srem(K.claimed(token), ...ids)
         const meta = await redis.get(K.gallery(token))
@@ -98,6 +97,12 @@ export default async function handler(req, res) {
           await redis.set(K.gallery(token), rest)
         }
         return res.json({ ok: true, deleted: items.length })
+      }
+
+      case 'signUpload': {
+        if (!(await redis.exists(K.gallery(token)))) return res.status(404).json({ error: 'Not found' })
+        if (!['orig', 'prev', 'video'].includes(b.kind)) return res.status(400).json({ error: 'Bad kind' })
+        return res.json(signUpload(token, b.kind, b.name))
       }
 
       case 'setCover': {
@@ -130,7 +135,7 @@ export default async function handler(req, res) {
         const g = await loadGallery(token)
         if (g) {
           const urls = g.items.flatMap(blobUrls)
-          if (urls.length) await del(urls).catch(() => {})
+          if (urls.length) await deleteFiles(urls)
         }
         await redis.del(K.gallery(token), K.items(token), K.claimed(token), K.comments(token))
         await redis.srem(K.index, token)

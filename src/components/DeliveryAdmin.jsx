@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { upload } from '@vercel/blob/client'
+import { uploadFile } from '../utils/r2upload'
 import { faststart } from '../utils/faststart'
 import s from './Delivery.module.css'
 import VideoReview from './VideoReview'
@@ -35,7 +35,6 @@ async function makePreview(file) {
   return { blob, w, h }
 }
 
-const safeName = n => n.replace(/[^\w.\-]+/g, '_')
 const linkFor = token => `${window.location.origin}/delivery/${token}`
 
 export default function DeliveryAdmin() {
@@ -200,33 +199,20 @@ function GalleryEditor({ token, onBack }) {
   const setUp = (name, patch) => setUploads(u => u.map(x => (x.name === name ? { ...x, ...patch } : x)))
 
   async function uploadOne(file) {
-    const base = `delivery/${token}`
-    const opts = extra => ({
-      access: 'public',
-      handleUploadUrl: '/api/delivery/upload',
-      clientPayload: getPw(),
-      // ponytail: browser multipart measured far slower (parts queue behind the per-host connection cap); only for very large videos
-      multipart: file.size > 500 * 1024 * 1024,
-      ...extra,
-    })
+    const sign = (kind, name) => api('POST', { action: 'signUpload', token, kind, name })
     try {
       if (isPhotos) {
-        const origP = upload(`${base}/orig/${safeName(file.name)}`, file, opts({
-          onUploadProgress: p => setUp(file.name, { pct: Math.round(p.percentage * 0.95) }),
-        }))
-        const prevP = makePreview(file).then(({ blob, w, h }) =>
-          upload(`${base}/prev/${safeName(file.name)}.jpg`, blob, { ...opts(), multipart: false, contentType: 'image/jpeg' })
-            .then(r => ({ ...r, w, h })))
-        const [orig, prev] = await Promise.all([origP, prevP])
-        const { w, h } = prev
-        await api('POST', { action: 'addItem', token, item: { name: file.name, original: orig.url, download: orig.downloadUrl, preview: prev.url, w, h } })
+        const [origSig, prevSig] = await Promise.all([sign('orig', file.name), sign('prev', file.name.replace(/\.\w+$/, '') + '.jpg')])
+        const origP = uploadFile(origSig, file, p => setUp(file.name, { pct: Math.round(p * 95) }))
+        const prevP = makePreview(file).then(({ blob, w, h }) => uploadFile(prevSig, blob).then(() => ({ w, h })))
+        const [, { w, h }] = await Promise.all([origP, prevP])
+        await api('POST', { action: 'addItem', token, item: { name: file.name, original: origSig.url, download: `${origSig.url}?download=1`, preview: prevSig.url, w, h } })
       } else {
         setUp(file.name, { pct: 0, note: 'Optimizing for instant playback…' })
         const body = await faststart(file) // index first → plays before fully downloaded
-        const v = await upload(`${base}/video/${safeName(file.name)}`, body, opts({
-          onUploadProgress: p => setUp(file.name, { pct: Math.round(p.percentage) }),
-        }))
-        await api('POST', { action: 'addItem', token, item: { name: file.name, url: v.url } })
+        const sig = await sign('video', file.name)
+        await uploadFile(sig, body, p => setUp(file.name, { pct: Math.round(p * 100) }))
+        await api('POST', { action: 'addItem', token, item: { name: file.name, url: sig.url } })
       }
       setUp(file.name, { pct: 100, done: true })
     } catch (e) {
