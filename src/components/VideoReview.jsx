@@ -69,7 +69,7 @@ export default function VideoReview({ token, data, setData, admin }) {
           ))}
         </div>
       )}
-      <Player key={video.id} token={token} video={video} comments={data.comments.filter(c => c.itemId === video.id)} setData={setData} admin={admin} />
+      <Player key={video.id + video.url} token={token} video={video} comments={data.comments.filter(c => c.itemId === video.id)} setData={setData} admin={admin} />
     </div>
   )
 }
@@ -166,6 +166,7 @@ function Player({ token, video, comments, setData, admin }) {
 
   async function onLoaded(e) {
     const v = e.currentTarget
+    setLoadError(false)
     setMeta({ w: v.videoWidth, h: v.videoHeight, duration: v.duration })
     setFps(await detectFps(v))
     setT(0)
