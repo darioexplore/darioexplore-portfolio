@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { upload } from '@vercel/blob/client'
 import s from './Delivery.module.css'
-import { VideoReview } from './Delivery'
+import VideoReview from './VideoReview'
 
 const SESSION_KEY = 'dv_admin_pw' // shared with /links/admin
 const PREVIEW_PX = 2000
