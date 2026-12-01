@@ -12,6 +12,7 @@ export const K = {
   items: t => `dlv:items:${t}`,          // hash id -> JSON item
   claimed: t => `dlv:claimed:${t}`,      // set of claimed item ids
   comments: t => `dlv:c:${t}`,           // hash id -> JSON comment
+  approvals: t => `dlv:ok:${t}`,         // hash itemId -> JSON { name, at }
 }
 
 export function isAdmin(req) {
@@ -26,22 +27,24 @@ export async function loadGallery(token) {
   if (!/^[A-Za-z0-9_-]{8,40}$/.test(token || '')) return null
   const meta = await redis.get(K.gallery(token))
   if (!meta) return null
-  const [itemsHash, claimed, commentsHash] = await Promise.all([
+  const [itemsHash, claimed, commentsHash, approvalsHash] = await Promise.all([
     redis.hgetall(K.items(token)),
     redis.smembers(K.claimed(token)),
     redis.hgetall(K.comments(token)),
+    redis.hgetall(K.approvals(token)),
   ])
   const items = Object.values(itemsHash || {}).map(parse)
     .sort((a, b) => (a.version ?? 0) - (b.version ?? 0) || a.name.localeCompare(b.name, undefined, { numeric: true }))
   const comments = Object.values(commentsHash || {}).map(parse)
     .sort((a, b) => a.t - b.t || a.createdAt - b.createdAt)
-  return { meta: parse(meta), items, claimed: claimed || [], comments }
+  const approvals = Object.fromEntries(Object.entries(approvalsHash || {}).map(([k, v]) => [k, parse(v)]))
+  return { meta: parse(meta), items, claimed: claimed || [], comments, approvals }
 }
 
 // What a client is allowed to see: full-res URLs only for already-claimed photos.
 // ponytail: originals are public blobs behind unguessable random-suffix URLs that are
 // never sent before a claim. Upgrade path: private Blob store + presigned GET URLs.
-export function publicView({ meta, items, claimed, comments }) {
+export function publicView({ meta, items, claimed, comments, approvals }) {
   const claimedSet = new Set(claimed)
   return {
     type: meta.type,
@@ -55,6 +58,7 @@ export function publicView({ meta, items, claimed, comments }) {
           ...(claimedSet.has(i.id) ? { download: i.download } : {}) }
       : { id: i.id, name: i.name, url: i.url, version: i.version, createdAt: i.createdAt }),
     comments: meta.type === 'video' ? comments : [],
+    approvals: meta.type === 'video' ? approvals : {},
   }
 }
 

@@ -115,6 +115,7 @@ export default function DeliveryAdmin() {
                   {g.count} file{g.count !== 1 ? 's' : ''}
                   {g.type === 'photos' && ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`}
                   {g.type === 'video' && ` · ${g.commentCount} comment${g.commentCount !== 1 ? 's' : ''}`}
+                  {g.approvedCount > 0 && <span className={s.okText}> · ✓ Approved</span>}
                 </div>
                 <div className={s.cardActions}>
                   <CopyLink token={g.token} />
@@ -344,6 +345,7 @@ function GalleryEditor({ token, onBack }) {
               token={token}
               onReply={(parent, text) => api('POST', { action: 'reply', token, parentId: parent.id, text })}
               onComment={payload => api('POST', { action: 'comment', token, ...payload })}
+              onUnapprove={itemId => api('POST', { action: 'unapprove', token, itemId })}
               data={{ items, comments }}
               setData={updater => setG(prev => ({ ...prev, ...updater({ items: prev.items, comments: prev.comments }) }))}
               admin={c => (

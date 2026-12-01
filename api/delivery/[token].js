@@ -53,5 +53,16 @@ export default async function handler(req, res) {
     return res.status(201).json(comment)
   }
 
+  if (action === 'approve') {
+    if (g.meta.type !== 'video') return res.status(400).json({ error: 'Not a video review' })
+    const { itemId } = req.body
+    const name = String(req.body.name ?? '').trim().slice(0, 60)
+    if (!g.items.some(i => i.id === itemId)) return res.status(400).json({ error: 'Unknown video' })
+    if (!name) return res.status(400).json({ error: 'Please add your name to approve' })
+    const approval = { name, at: Date.now() }
+    await redis.hset(K.approvals(req.query.token), { [itemId]: JSON.stringify(approval) })
+    return res.json({ itemId, ...approval })
+  }
+
   return res.status(400).json({ error: 'Unknown action' })
 }

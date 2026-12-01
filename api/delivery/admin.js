@@ -18,11 +18,12 @@ export default async function handler(req, res) {
       }
       const tokens = (await redis.smembers(K.index)) || []
       const list = await Promise.all(tokens.map(async token => {
-        const [meta, count, claimed, comments] = await Promise.all([
+        const [meta, count, claimed, comments, approvals] = await Promise.all([
           redis.get(K.gallery(token)),
           redis.hlen(K.items(token)),
           redis.scard(K.claimed(token)),
           redis.hlen(K.comments(token)),
+          redis.hlen(K.approvals(token)),
         ])
         if (!meta) return null
         let cover = meta.cover
@@ -31,7 +32,7 @@ export default async function handler(req, res) {
           const item = fields?.[1] && parse(fields[1])
           cover = item ? coverOf(item) : null
         }
-        return { ...meta, cover, count, claimedCount: claimed, commentCount: comments }
+        return { ...meta, cover, count, claimedCount: claimed, commentCount: comments, approvedCount: approvals }
       }))
       return res.json(list.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt))
     }
@@ -102,6 +103,7 @@ export default async function handler(req, res) {
         if (urls.length) await deleteFiles(urls)
         await redis.hdel(K.items(token), ...ids)
         await redis.srem(K.claimed(token), ...ids)
+        await redis.hdel(K.approvals(token), ...ids)
         const meta = await redis.get(K.gallery(token))
         if (meta && ids.includes(meta.coverId)) {
           const { cover, coverId, ...rest } = meta
@@ -172,6 +174,10 @@ export default async function handler(req, res) {
         return res.status(201).json(reply)
       }
 
+      case 'unapprove':
+        await redis.hdel(K.approvals(token), b.itemId)
+        return res.json({ ok: true })
+
       case 'deleteComment':
         await redis.hdel(K.comments(token), b.id)
         return res.json({ ok: true })
@@ -182,7 +188,7 @@ export default async function handler(req, res) {
           const urls = g.items.flatMap(blobUrls)
           if (urls.length) await deleteFiles(urls)
         }
-        await redis.del(K.gallery(token), K.items(token), K.claimed(token), K.comments(token))
+        await redis.del(K.gallery(token), K.items(token), K.claimed(token), K.comments(token), K.approvals(token))
         await redis.srem(K.index, token)
         return res.json({ ok: true })
       }
