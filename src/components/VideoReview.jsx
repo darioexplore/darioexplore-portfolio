@@ -111,6 +111,7 @@ function Player({ token, video, comments: all, setData, admin, onReply }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [loadError, setLoadError] = useState(false)
+  const [buffering, setBuffering] = useState(true)
 
   const frame = frameOf(t, fps)
   const duration = meta?.duration || 0
@@ -300,9 +301,13 @@ function Player({ token, video, comments: all, setData, admin, onReply }) {
             onLoadedMetadata={onLoaded}
             onPlay={() => setPlaying(true)}
             onPause={() => { setPlaying(false); setT(vRef.current.currentTime) }}
-            onSeeked={() => setT(vRef.current.currentTime)}
             onClick={togglePlay}
             onError={() => setLoadError(true)}
+            onWaiting={() => setBuffering(true)}
+            onSeeking={() => setBuffering(true)}
+            onCanPlay={() => setBuffering(false)}
+            onPlaying={() => setBuffering(false)}
+            onSeeked={() => { setBuffering(false); setT(vRef.current.currentTime) }}
             onContextMenu={e => e.preventDefault()}
             className={s.video}
           />
@@ -314,6 +319,7 @@ function Player({ token, video, comments: all, setData, admin, onReply }) {
             onPointerUp={onUp}
             onPointerCancel={onUp}
           />
+          {buffering && !loadError && <div className={s.buffering} aria-live="polite"><span className={s.spinner} />Loading…</div>}
           {loadError && (
             <div className={s.stageError}>
               This video can't be played right now.<br />{admin ? 'Use “Replace file” above to upload it again. Comments are kept.' : 'Please ask Dario to re-upload it.'}

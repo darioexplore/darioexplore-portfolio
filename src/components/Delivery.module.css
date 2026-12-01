@@ -282,3 +282,6 @@
 .oldVersion { grid-column: 1 / -1; padding: 10px 14px; background: rgba(192,57,43,.07); font-size: 12px; letter-spacing: .06em; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .notify { display: flex; flex-direction: column; gap: 12px; padding: 20px; margin: 24px 0 0; border: 1px solid var(--accent); background: rgba(192,57,43,.04); }
 .notifyText { margin: 0; padding: 14px; background: var(--bg); border: 1px solid var(--rule); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; white-space: pre-wrap; text-transform: none; }
+.buffering { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: rgba(14,12,11,.7); color: var(--warm-white); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; pointer-events: none; }
+.spinner { width: 14px; height: 14px; border: 2px solid rgba(240,237,232,.3); border-top-color: var(--warm-white); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
 import { uploadFile } from '../utils/r2upload'
-import { faststart } from '../utils/faststart'
 import s from './Delivery.module.css'
 import VideoReview from './VideoReview'
 
@@ -205,6 +204,12 @@ function GalleryEditor({ token, onBack }) {
 
   const setUp = (name, patch) => setUploads(u => u.map(x => (x.name === name ? { ...x, ...patch } : x)))
 
+  // Heavy camera files → light 1080p review copy (shows conversion progress in the upload list).
+  const prepareForUpload = file => {
+    setUp(file.name, { pct: 0, note: 'Preparing…' })
+    return import('../utils/reviewCopy').then(({ prepareVideo }) => prepareVideo(file, p => setUp(file.name, { pct: 0, note: `Converting for smooth playback ${Math.round(p * 100)}%` })))
+  }
+
   async function uploadOne(file) {
     const sign = (kind, name) => api('POST', { action: 'signUpload', token, kind, name })
     try {
@@ -215,11 +220,10 @@ function GalleryEditor({ token, onBack }) {
         const [, { w, h }] = await Promise.all([origP, prevP])
         await api('POST', { action: 'addItem', token, item: { name: file.name, original: origSig.url, download: `${origSig.url}?download=1`, preview: prevSig.url, w, h } })
       } else {
-        setUp(file.name, { pct: 0, note: 'Optimizing for instant playback…' })
-        const body = await faststart(file) // index first → plays before fully downloaded
-        const sig = await sign('video', file.name)
-        await uploadFile(sig, body, p => setUp(file.name, { pct: Math.round(p * 100) }))
-        await api('POST', { action: 'addItem', token, item: { name: file.name, url: sig.url } })
+        const { blob, name } = await prepareForUpload(file)
+        const sig = await sign('video', name)
+        await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round(p * 100), note: null }))
+        await api('POST', { action: 'addItem', token, item: { name, url: sig.url } })
       }
       setUp(file.name, { pct: 100, done: true })
     } catch (e) {
@@ -230,11 +234,10 @@ function GalleryEditor({ token, onBack }) {
   async function replaceVideo(item, file) {
     setUploads(u => [...u, { name: file.name, pct: 0 }])
     try {
-      setUp(file.name, { pct: 0, note: 'Optimizing for instant playback…' })
-      const body = await faststart(file)
-      const sig = await api('POST', { action: 'signUpload', token, kind: 'video', name: file.name })
-      await uploadFile(sig, body, p => setUp(file.name, { pct: Math.round(p * 100) }))
-      await api('POST', { action: 'replaceItem', token, id: item.id, url: sig.url, name: file.name })
+      const { blob, name } = await prepareForUpload(file)
+      const sig = await api('POST', { action: 'signUpload', token, kind: 'video', name })
+      await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round(p * 100), note: null }))
+      await api('POST', { action: 'replaceItem', token, id: item.id, url: sig.url, name })
       setUp(file.name, { pct: 100, done: true })
       load()
     } catch (e) {

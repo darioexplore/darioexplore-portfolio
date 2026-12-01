@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, lazy, Suspense } from 'react'
 import { Analytics } from '@vercel/analytics/react'
 import FilmGrain from './components/FilmGrain'
 import Navigation from './components/Navigation'
@@ -12,8 +12,8 @@ import ProjectPage from './components/ProjectPage'
 import LinksPage from './components/LinksPage'
 import AdminPage from './components/AdminPage'
 import MediaKit from './components/MediaKit'
-import Delivery from './components/Delivery'
-import DeliveryAdmin from './components/DeliveryAdmin'
+const Delivery = lazy(() => import('./components/Delivery'))
+const DeliveryAdmin = lazy(() => import('./components/DeliveryAdmin'))
 import { getProject } from './data/projects'
 
 function getRoute() {
@@ -82,8 +82,8 @@ export default function App() {
   // Standalone pages — no nav/footer
   if (route.type === 'links') return <><LinksPage /><Analytics /></>
   if (route.type === 'admin') return <AdminPage />
-  if (route.type === 'deliveryAdmin') return <DeliveryAdmin />
-  if (route.type === 'delivery') return <Delivery token={route.token} />
+  if (route.type === 'deliveryAdmin') return <Suspense fallback={null}><DeliveryAdmin /></Suspense>
+  if (route.type === 'delivery') return <Suspense fallback={null}><Delivery token={route.token} /></Suspense>
   if (route.type === 'mediakit') return <><MediaKit /><Analytics /></>
 
   if (route.type === 'project') {
