@@ -32,7 +32,7 @@ export async function loadGallery(token) {
     redis.hgetall(K.comments(token)),
   ])
   const items = Object.values(itemsHash || {}).map(parse)
-    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+    .sort((a, b) => (a.version ?? 0) - (b.version ?? 0) || a.name.localeCompare(b.name, undefined, { numeric: true }))
   const comments = Object.values(commentsHash || {}).map(parse)
     .sort((a, b) => a.t - b.t || a.createdAt - b.createdAt)
   return { meta: parse(meta), items, claimed: claimed || [], comments }
@@ -53,7 +53,7 @@ export function publicView({ meta, items, claimed, comments }) {
     items: items.map(i => meta.type === 'photos'
       ? { id: i.id, name: i.name, preview: i.preview, w: i.w, h: i.h,
           ...(claimedSet.has(i.id) ? { download: i.download } : {}) }
-      : { id: i.id, name: i.name, url: i.url }),
+      : { id: i.id, name: i.name, url: i.url, version: i.version, createdAt: i.createdAt }),
     comments: meta.type === 'video' ? comments : [],
   }
 }

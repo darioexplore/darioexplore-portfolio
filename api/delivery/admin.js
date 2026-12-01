@@ -48,6 +48,8 @@ export default async function handler(req, res) {
           type: b.type,
           title: String(b.title || 'Untitled').slice(0, 120),
           client: String(b.client || '').slice(0, 120),
+          email: String(b.email || '').trim().slice(0, 200),
+          phone: String(b.phone || '').replace(/[^\d+]/g, '').slice(0, 20),
           limit: Math.max(0, parseInt(b.limit, 10) || 0), // 0 = unlimited
           createdAt: Date.now(),
         }
@@ -62,6 +64,8 @@ export default async function handler(req, res) {
         if (b.title !== undefined) meta.title = String(b.title).slice(0, 120)
         if (b.client !== undefined) meta.client = String(b.client).slice(0, 120)
         if (b.limit !== undefined) meta.limit = Math.max(0, parseInt(b.limit, 10) || 0)
+        if (b.email !== undefined) meta.email = String(b.email).trim().slice(0, 200)
+        if (b.phone !== undefined) meta.phone = String(b.phone).replace(/[^\d+]/g, '').slice(0, 20)
         await redis.set(K.gallery(token), meta)
         return res.json(meta)
       }
@@ -69,9 +73,16 @@ export default async function handler(req, res) {
       case 'addItem': {
         if (!(await redis.exists(K.gallery(token)))) return res.status(404).json({ error: 'Not found' })
         const i = b.item ?? {}
+        let version
+        if (i.url) { // video: next version number
+          const existing = Object.values((await redis.hgetall(K.items(token))) || {}).map(parse)
+          version = existing.reduce((m, x, idx) => Math.max(m, x.version ?? idx + 1), 0) + 1
+        }
         const item = {
           id: randomUUID(),
           name: String(i.name || 'file').slice(0, 200),
+          createdAt: Date.now(),
+          ...(version ? { version } : {}),
           ...(i.url ? { url: i.url } : {}),
           ...(i.original ? { original: i.original, download: i.download || i.original, preview: i.preview, w: i.w, h: i.h } : {}),
         }
@@ -137,6 +148,17 @@ export default async function handler(req, res) {
         c.resolved = !!b.resolved
         await redis.hset(K.comments(token), { [c.id]: JSON.stringify(c) })
         return res.json(c)
+      }
+
+      case 'reply': {
+        const parentRaw = await redis.hget(K.comments(token), b.parentId)
+        const text = String(b.text ?? '').trim()
+        if (!parentRaw) return res.status(404).json({ error: 'Comment not found' })
+        if (!text || text.length > 2000) return res.status(400).json({ error: 'Reply must be 1–2000 characters' })
+        const parent = parse(parentRaw)
+        const reply = { id: randomUUID(), parentId: parent.id, itemId: parent.itemId, t: parent.t, name: 'Dario', admin: true, text, createdAt: Date.now(), resolved: false }
+        await redis.hset(K.comments(token), { [reply.id]: JSON.stringify(reply) })
+        return res.status(201).json(reply)
       }
 
       case 'deleteComment':

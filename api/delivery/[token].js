@@ -42,7 +42,13 @@ export default async function handler(req, res) {
 
   if (action === 'comment') {
     if (g.meta.type !== 'video') return res.status(400).json({ error: 'Not a video review' })
-    const { itemId, t, name, text, drawing } = req.body
+    const { name, text, drawing, parentId } = req.body
+    let { itemId, t } = req.body
+    if (parentId) { // reply: inherits video + timestamp from the comment it answers
+      const parent = g.comments.find(c => c.id === parentId && !c.parentId)
+      if (!parent) return res.status(400).json({ error: 'Comment not found' })
+      itemId = parent.itemId; t = parent.t
+    }
     if (!g.items.some(i => i.id === itemId)) return res.status(400).json({ error: 'Unknown video' })
     const clean = s => String(s ?? '').trim()
     if (!clean(text) || clean(text).length > 2000) return res.status(400).json({ error: 'Comment must be 1–2000 characters' })
@@ -54,7 +60,8 @@ export default async function handler(req, res) {
       text: clean(text),
       createdAt: Date.now(),
       resolved: false,
-      ...(cleanDrawing(drawing) ? { drawing: cleanDrawing(drawing) } : {}),
+      ...(parentId ? { parentId } : {}),
+      ...(!parentId && cleanDrawing(drawing) ? { drawing: cleanDrawing(drawing) } : {}),
     }
     await redis.hset(K.comments(req.query.token), { [comment.id]: JSON.stringify(comment) })
     return res.status(201).json(comment)

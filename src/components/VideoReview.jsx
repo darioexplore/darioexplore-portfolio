@@ -56,25 +56,42 @@ function detectFps(video) {
 }
 
 // ── component ────────────────────────────────────────────────
-export default function VideoReview({ token, data, setData, admin }) {
-  const [activeId, setActiveId] = useState(data.items[0]?.id)
-  const video = data.items.find(i => i.id === activeId)
+const vLabel = (v, idx) => `V${v.version ?? idx + 1}`
+
+// onReply(parent, text, name) → saved reply; admin passes its own (posts as Dario).
+export default function VideoReview({ token, data, setData, admin, onReply }) {
+  const latest = data.items[data.items.length - 1]
+  const [activeId, setActiveId] = useState(latest?.id)
+  const video = data.items.find(i => i.id === activeId) || latest
   if (!video) return <p className={s.center}>No video uploaded yet.</p>
+  const countFor = id => data.comments.filter(c => c.itemId === id && !c.parentId).length
   return (
     <div className={s.review}>
       {data.items.length > 1 && (
-        <div className={s.versions}>
-          {data.items.map(v => (
-            <button key={v.id} className={v.id === activeId ? s.cta : s.ghost} onClick={() => setActiveId(v.id)}>{v.name}</button>
+        <div className={s.versions} role="tablist" aria-label="Versions">
+          {data.items.map((v, idx) => (
+            <button key={v.id} role="tab" aria-selected={v.id === video.id} className={v.id === video.id ? s.cta : s.ghost} onClick={() => setActiveId(v.id)} title={v.name}>
+              {vLabel(v, idx)}{v === latest && ' · Latest'}{countFor(v.id) > 0 && ` · ${countFor(v.id)} 💬`}
+            </button>
           ))}
         </div>
       )}
-      <Player key={video.id + video.url} token={token} video={video} comments={data.comments.filter(c => c.itemId === video.id)} setData={setData} admin={admin} />
+      {data.items.length > 1 && video !== latest && (
+        <div className={s.oldVersion}>
+          You're viewing an older version. <button className={s.linkBtn} onClick={() => setActiveId(latest.id)}>Go to {vLabel(latest, data.items.length - 1)} →</button>
+        </div>
+      )}
+      <Player key={video.id + video.url} token={token} video={video} comments={data.comments.filter(c => c.itemId === video.id)} setData={setData} admin={admin} onReply={onReply} />
     </div>
   )
 }
 
-function Player({ token, video, comments, setData, admin }) {
+function Player({ token, video, comments: all, setData, admin, onReply }) {
+  const comments = all.filter(c => !c.parentId)
+  const repliesOf = id => all.filter(c => c.parentId === id).sort((a, b) => a.createdAt - b.createdAt)
+  const [replyTo, setReplyTo] = useState(null)
+  const [replyText, setReplyText] = useState('')
+  const [replyBusy, setReplyBusy] = useState(false)
   const vRef = useRef(null)
   const wrapRef = useRef(null)
   const cvRef = useRef(null)
@@ -239,6 +256,31 @@ function Player({ token, video, comments, setData, admin }) {
     setText(''); setStamp(null); setStrokes([]); setDrawMode(false); setActiveComment(json)
   }
 
+  async function sendReply(parent) {
+    if (!replyText.trim()) return
+    setReplyBusy(true); setErr('')
+    try {
+      let saved
+      if (onReply) saved = await onReply(parent, replyText)
+      else {
+        try { localStorage.setItem('dlv_name', name) } catch {}
+        const r = await fetch(`/api/delivery/${token}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'comment', parentId: parent.id, name, text: replyText }),
+        })
+        saved = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(saved.error || 'Could not send reply.')
+      }
+      setData(d => ({ ...d, comments: [...d.comments, saved] }))
+      setReplyText(''); setReplyTo(null)
+    } catch (e) {
+      setErr(e.message)
+    } finally {
+      setReplyBusy(false)
+    }
+  }
+
   const discardDraft = () => { setStrokes([]); setStamp(null); setDrawMode(false) }
 
   const stageStyle = meta
@@ -350,7 +392,30 @@ function Player({ token, video, comments, setData, admin }) {
             <div className={s.commentBody}>
               <div className={s.commentName}>{c.name}{c.drawing && ' · ✎'}{c.resolved && ' · Resolved'}</div>
               <p>{c.text}</p>
-              {admin && admin(c)}
+              {repliesOf(c.id).map(r => (
+                <div key={r.id} className={`${s.reply} ${r.admin ? s.replyAdmin : ''}`}>
+                  <div className={s.commentName}>{r.admin ? <span className={s.adminBadge}>Dario</span> : r.name}</div>
+                  <p>{r.text}</p>
+                  {admin && admin(r)}
+                </div>
+              ))}
+              {replyTo === c.id ? (
+                <div className={s.replyForm}>
+                  {!onReply && !name && (
+                    <input className={s.input} placeholder="Your name" value={name} onChange={e => setName(e.target.value)} maxLength={60} aria-label="Your name" />
+                  )}
+                  <textarea className={s.textarea} rows={2} autoFocus placeholder="Write a reply…" value={replyText} onChange={e => setReplyText(e.target.value)} maxLength={2000} aria-label="Reply" />
+                  <div className={s.formRow}>
+                    <button type="button" className={s.ghost} onClick={() => { setReplyTo(null); setReplyText('') }}>Cancel</button>
+                    <button type="button" className={s.cta} disabled={replyBusy || !replyText.trim()} onClick={() => sendReply(c)}>{replyBusy ? 'Sending…' : 'Reply'}</button>
+                  </div>
+                </div>
+              ) : (
+                <div className={s.commentActions}>
+                  <button className={s.linkBtn} onClick={() => { setReplyTo(c.id); setReplyText('') }}>Reply</button>
+                  {admin && admin(c)}
+                </div>
+              )}
             </div>
           </div>
         ))}

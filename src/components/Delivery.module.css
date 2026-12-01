@@ -271,3 +271,14 @@
 .checkOn { background: var(--accent); border-color: var(--accent); }
 .coverTag { position: absolute; left: 8px; top: 8px; padding: 3px 7px; background: var(--fg); color: var(--warm-white); font-size: 9px; letter-spacing: .16em; text-transform: uppercase; }
 .stageError { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--warm-white); font-size: 12px; letter-spacing: .12em; line-height: 1.8; text-transform: uppercase; background: rgba(14,12,11,.85); }
+
+/* ── Threads, versions, notify ── */
+.commentActions { display: flex; align-items: center; gap: 14px; margin-top: 8px; }
+.commentActions .formRow { margin-top: 0 !important; }
+.reply { margin-top: 12px; padding: 10px 12px; border-left: 0; background: rgba(14,12,11,.04); }
+.replyAdmin { background: rgba(192,57,43,.07); }
+.adminBadge { display: inline-block; padding: 2px 6px; background: var(--accent); color: var(--warm-white); letter-spacing: .14em; }
+.replyForm { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.oldVersion { grid-column: 1 / -1; padding: 10px 14px; background: rgba(192,57,43,.07); font-size: 12px; letter-spacing: .06em; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.notify { display: flex; flex-direction: column; gap: 12px; padding: 20px; margin: 24px 0 0; border: 1px solid var(--accent); background: rgba(192,57,43,.04); }
+.notifyText { margin: 0; padding: 14px; background: var(--bg); border: 1px solid var(--rule); font-family: var(--font-mono); font-size: 12px; line-height: 1.6; white-space: pre-wrap; text-transform: none; }

@@ -144,13 +144,15 @@ function CreateForm({ onCreated }) {
   const [type, setType] = useState('photos')
   const [title, setTitle] = useState('')
   const [client, setClient] = useState('')
+  const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
   const [limit, setLimit] = useState(10)
   const [err, setErr] = useState('')
 
   async function submit(e) {
     e.preventDefault()
     try {
-      const g = await api('POST', { action: 'create', type, title, client, limit: type === 'photos' ? limit : 0 })
+      const g = await api('POST', { action: 'create', type, title, client, email, phone, limit: type === 'photos' ? limit : 0 })
       setTitle(''); setClient('')
       onCreated(g)
     } catch (e) { setErr(e.message) }
@@ -168,6 +170,10 @@ function CreateForm({ onCreated }) {
       </div>
       <input className={s.input} placeholder="Title (e.g. Fairmont Udaipur — Stills)" value={title} onChange={e => setTitle(e.target.value)} required aria-label="Title" />
       <input className={s.input} placeholder="Client name" value={client} onChange={e => setClient(e.target.value)} aria-label="Client name" />
+      <div className={s.formRow} style={{ justifyContent: 'stretch' }}>
+        <input className={s.input} type="email" placeholder="Client email (for notifications)" value={email} onChange={e => setEmail(e.target.value)} aria-label="Client email" />
+        <input className={s.input} type="tel" placeholder="WhatsApp number, e.g. +62…" value={phone} onChange={e => setPhone(e.target.value)} aria-label="Client WhatsApp number" />
+      </div>
       {type === 'photos' && (
         <label className={s.fieldLabel}>
           Max photos client can download (0 = unlimited)
@@ -185,9 +191,10 @@ function CreateForm({ onCreated }) {
 function GalleryEditor({ token, onBack }) {
   const [g, setG] = useState(null)
   const [uploads, setUploads] = useState([]) // {name, pct, error}
+  const [notify, setNotify] = useState(null) // { version } after a new video version
   const [err, setErr] = useState('')
 
-  const load = useCallback(() => api('GET', null, `?token=${token}`).then(setG).catch(e => setErr(e.message)), [token])
+  const load = useCallback(() => api('GET', null, `?token=${token}`).then(d => { setG(d); return d }).catch(e => setErr(e.message)), [token])
   useEffect(() => { load() }, [load])
 
   if (!g) return <div className={s.page}><p className={s.center}>{err || 'Loading…'}</p></div>
@@ -244,7 +251,8 @@ function GalleryEditor({ token, onBack }) {
     await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
       while (queue.length) await uploadOne(queue.shift())
     }))
-    load()
+    const fresh = await load()
+    if (!isPhotos && fresh?.items?.length > 1) setNotify({ version: fresh.items.length })
   }
 
   const act = async (body, confirmText) => {
@@ -255,7 +263,7 @@ function GalleryEditor({ token, onBack }) {
   async function saveMeta(e) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    await act({ action: 'update', title: f.get('title'), client: f.get('client'), limit: f.get('limit') ?? 0 })
+    await act({ action: 'update', title: f.get('title'), client: f.get('client'), email: f.get('email'), phone: f.get('phone'), limit: f.get('limit') ?? 0 })
   }
 
   return (
@@ -263,15 +271,22 @@ function GalleryEditor({ token, onBack }) {
       <header className={s.adminHead}>
         <button className={s.linkBtn} onClick={onBack}>← All deliveries</button>
         <div className={s.formRow}>
+          <button className={s.ghost} onClick={() => setNotify({ version: isPhotos ? null : items.length })}>Notify client</button>
           <a className={s.ghost} href={`/delivery/${token}`} target="_blank" rel="noopener noreferrer">Open client view ↗</a>
           <CopyLink token={token} />
         </div>
       </header>
 
-      <form className={s.createForm} onSubmit={saveMeta} key={meta.title + meta.client + meta.limit}>
+      {notify && <NotifyPanel meta={meta} token={token} version={notify.version} onClose={() => setNotify(null)} />}
+
+      <form className={s.createForm} onSubmit={saveMeta} key={[meta.title, meta.client, meta.limit, meta.email, meta.phone].join('|')}>
         <div className={s.eyebrow}>{isPhotos ? 'Photo gallery' : 'Video review'} · {linkFor(token)}</div>
         <input className={s.input} name="title" defaultValue={meta.title} aria-label="Title" />
         <input className={s.input} name="client" defaultValue={meta.client} placeholder="Client name" aria-label="Client name" />
+        <div className={s.formRow} style={{ justifyContent: 'stretch' }}>
+          <input className={s.input} name="email" type="email" defaultValue={meta.email} placeholder="Client email" aria-label="Client email" />
+          <input className={s.input} name="phone" type="tel" defaultValue={meta.phone} placeholder="WhatsApp, e.g. +62…" aria-label="Client WhatsApp number" />
+        </div>
         {isPhotos && (
           <label className={s.fieldLabel}>
             Download limit (0 = unlimited) · {claimed.length} used
@@ -319,6 +334,7 @@ function GalleryEditor({ token, onBack }) {
           {items.length > 0 && (
             <VideoReview
               token={token}
+              onReply={(parent, text) => api('POST', { action: 'reply', token, parentId: parent.id, text })}
               data={{ items, comments }}
               setData={updater => setG(prev => ({ ...prev, ...updater({ items: prev.items, comments: prev.comments }) }))}
               admin={c => (
@@ -415,6 +431,35 @@ function PhotoManager({ token, meta, items, claimedSet, act }) {
           )
         })}
       </div>
+    </section>
+  )
+}
+
+function NotifyPanel({ meta, token, version, onClose }) {
+  const link = linkFor(token)
+  const hi = meta.client ? `Hi ${meta.client},` : 'Hi,'
+  const what = meta.type === 'video'
+    ? (version > 1 ? `Version ${version} of "${meta.title}" is ready with your changes.` : `"${meta.title}" is ready for your review.`)
+    : `Your photos from "${meta.title}" are ready.`
+  const action = meta.type === 'video' ? 'You can watch it and leave comments here:' : 'You can view and download them here:'
+  const body = `${hi}\n\n${what}\n${action}\n${link}\n\nThanks,\nDario`
+  const subject = meta.type === 'video' && version > 1 ? `${meta.title}: version ${version} ready` : `${meta.title}: ready for you`
+  const [copied, setCopied] = useState(false)
+  const phone = (meta.phone || '').replace(/[^\d]/g, '')
+
+  return (
+    <section className={s.notify} role="status">
+      <div className={s.formRow} style={{ justifyContent: 'space-between' }}>
+        <div className={s.eyebrow} style={{ margin: 0 }}>{version > 1 ? `V${version} uploaded · notify client` : 'Notify client'}</div>
+        <button className={s.linkBtn} onClick={onClose}>Close</button>
+      </div>
+      <pre className={s.notifyText}>{body}</pre>
+      <div className={s.toolbar}>
+        <a className={s.cta} href={`mailto:${encodeURIComponent(meta.email || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}>✉ Email{meta.email ? ` ${meta.email}` : ''}</a>
+        <a className={s.ghost} href={`https://wa.me/${phone}?text=${encodeURIComponent(body)}`} target="_blank" rel="noopener noreferrer">WhatsApp{phone ? ` +${phone}` : ''}</a>
+        <button className={s.ghost} onClick={() => { navigator.clipboard.writeText(body); setCopied(true); setTimeout(() => setCopied(false), 1500) }}>{copied ? 'Copied ✓' : 'Copy message'}</button>
+      </div>
+      {!meta.email && !meta.phone && <p className={s.muted}>Tip: add the client's email or WhatsApp above to fill these in automatically.</p>}
     </section>
   )
 }
