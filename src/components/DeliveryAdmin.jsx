@@ -116,7 +116,7 @@ export default function DeliveryAdmin() {
                     g.photoCount ? `${g.photoCount} photo${g.photoCount !== 1 ? 's' : ''}` : null,
                     g.reelCount ? `${g.reelCount} reel${g.reelCount !== 1 ? 's' : ''}` : null,
                   ].filter(Boolean).join(' · ') || 'Empty'}
-                  {g.photoCount > 0 && ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`}
+                  {g.photoCount > 0 && (g.allowDownload === false ? ' · view only' : ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`)}
                   {g.commentCount > 0 && ` · ${g.commentCount} comment${g.commentCount !== 1 ? 's' : ''}`}
                   {g.approval?.final && <span className={s.okText}> · ✓ {g.approval.reels > 1 ? 'All reels approved' : `V${g.approval.version} approved`}</span>}
                   {g.approval && !g.approval.final && g.approval.count > 0 && <span className={s.okText}> · {g.approval.reels > 1 ? `${g.approval.approvedReels}/${g.approval.reels} reels approved` : `${g.approval.count} approval${g.approval.count > 1 ? 's' : ''}`}{g.approval.waiting.length ? `, waiting for ${g.approval.waiting.join(', ')}` : ''}</span>}
@@ -151,12 +151,13 @@ function CreateForm({ onCreated }) {
   const [phone, setPhone] = useState('')
   const [approvers, setApprovers] = useState('')
   const [limit, setLimit] = useState(0)
+  const [allowDownload, setAllowDownload] = useState(true)
   const [err, setErr] = useState('')
 
   async function submit(e) {
     e.preventDefault()
     try {
-      const g = await api('POST', { action: 'create', title, client, email, phone, approvers, limit })
+      const g = await api('POST', { action: 'create', title, client, email, phone, approvers, limit, allowDownload })
       setTitle(''); setClient(''); setEmail(''); setPhone(''); setApprovers('')
       onCreated(g)
     } catch (e) { setErr(e.message) }
@@ -175,13 +176,14 @@ function CreateForm({ onCreated }) {
       <div className={s.formRow} style={{ justifyContent: 'stretch', alignItems: 'flex-end' }}>
         <label className={s.fieldLabel} style={{ flex: 1 }}>
           Photo download limit (0 = unlimited)
-          <input className={s.input} type="number" min="0" value={limit} onChange={e => setLimit(e.target.value)} />
+          <input className={s.input} type="number" min="0" value={limit} onChange={e => setLimit(e.target.value)} disabled={!allowDownload} />
         </label>
         <label className={s.fieldLabel} style={{ flex: 2 }}>
           Who must approve reels? (optional, comma-separated)
           <input className={s.input} value={approvers} onChange={e => setApprovers(e.target.value)} placeholder="Empty: any one approval counts" />
         </label>
       </div>
+      <AccessToggle value={allowDownload} onChange={setAllowDownload} />
       <div className={s.formRow}>
         {err && <span className={s.err}>{err}</span>}
         <button className={s.cta}>Create →</button>
@@ -274,7 +276,7 @@ function GalleryEditor({ token, onBack }) {
   async function saveMeta(e) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    await act({ action: 'update', title: f.get('title'), client: f.get('client'), email: f.get('email'), phone: f.get('phone'), approvers: f.get('approvers'), limit: f.get('limit') ?? 0 })
+    await act({ action: 'update', title: f.get('title'), client: f.get('client'), email: f.get('email'), phone: f.get('phone'), approvers: f.get('approvers'), limit: f.get('limit') ?? 0, allowDownload: f.get('allowDownload') !== 'no' })
   }
 
   const filePicker = (label, { accept, multiple, onPick, big }) => (
@@ -306,6 +308,7 @@ function GalleryEditor({ token, onBack }) {
           <input className={s.input} name="phone" type="tel" defaultValue={meta.phone} placeholder="WhatsApp, e.g. +62…" aria-label="Client WhatsApp number" />
         </div>
         <div className={s.formRow} style={{ justifyContent: 'stretch', alignItems: 'flex-end' }}>
+          <input type="hidden" name="allowDownload" value={meta.allowDownload === false ? 'no' : 'yes'} />
           <label className={s.fieldLabel} style={{ flex: 1 }}>
             Photo download limit (0 = unlimited) · {claimed.length} used
             <input className={s.input} name="limit" type="number" min="0" defaultValue={meta.limit} />
@@ -315,6 +318,7 @@ function GalleryEditor({ token, onBack }) {
             <input className={s.input} name="approvers" defaultValue={(meta.approvers || []).join(', ')} placeholder="e.g. Mark Chen, Sara Lim" />
           </label>
         </div>
+        <AccessToggle value={meta.allowDownload !== false} onChange={v => act({ action: 'update', allowDownload: v })} />
         <div className={s.formRow}>
           {err && <span className={s.err}>{err}</span>}
           <button className={s.cta}>Save</button>
@@ -544,5 +548,17 @@ function NotifyPanel({ meta, token, reelName, version, hasPhotos, reelCount, peo
       </div>
       {!meta.email && !meta.phone && <p className={s.muted}>Tip: add the client's email or WhatsApp above to fill these in automatically.</p>}
     </section>
+  )
+}
+
+function AccessToggle({ value, onChange }) {
+  return (
+    <div className={s.fieldLabel}>
+      Client access to photos
+      <div className={s.segment} role="radiogroup" aria-label="Client access to photos">
+        <button type="button" role="radio" aria-checked={value} className={value ? s.cta : s.ghost} onClick={() => onChange(true)}>View + download</button>
+        <button type="button" role="radio" aria-checked={!value} className={!value ? s.cta : s.ghost} onClick={() => onChange(false)}>View only</button>
+      </div>
+    </div>
   )
 }

@@ -14,6 +14,7 @@ export default async function handler(req, res) {
   const { action } = req.body ?? {}
 
   if (action === 'claim') {
+    if (g.meta.allowDownload === false) return res.status(403).json({ error: 'This project is view only.' })
     const valid = new Set(g.items.filter(i => !isVideo(i)).map(i => i.id))
     const ids = [...new Set(req.body.ids ?? [])].filter(id => valid.has(id))
     if (!ids.length) return res.status(400).json({ error: 'No photos selected' })

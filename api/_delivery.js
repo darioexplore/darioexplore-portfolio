@@ -71,7 +71,8 @@ export const isVideo = i => !!i.url
 export const reelOf = i => i.reel || 'main' // videos uploaded before reels existed form one reel
 
 export function publicView({ meta, items, claimed, comments, approvals }) {
-  const claimedSet = new Set(claimed)
+  const allowDownload = meta.allowDownload !== false // view-only projects never expose originals
+  const claimedSet = new Set(allowDownload ? claimed : [])
   const photos = items.filter(i => !isVideo(i)).map(i => ({
     id: i.id, name: i.name, preview: i.preview, w: i.w, h: i.h,
     ...(claimedSet.has(i.id) ? { download: i.download } : {}),
@@ -82,6 +83,7 @@ export function publicView({ meta, items, claimed, comments, approvals }) {
     title: meta.title,
     client: meta.client,
     limit: meta.limit,
+    allowDownload,
     cover: meta.cover && !items.some(i => i.id === meta.coverId && isVideo(i)) ? meta.cover : photos[0]?.preview || null,
     claimed,
     photos,

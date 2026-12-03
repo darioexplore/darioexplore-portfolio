@@ -101,7 +101,9 @@ function PhotoGallery({ token, data, setData }) {
   const [open, setOpen] = useState(null) // index in items
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+  const [zipping, setZipping] = useState(null) // { done, total }
 
+  const viewOnly = data.allowDownload === false
   const unlimited = !data.limit
   const claimed = new Set(data.claimed)
   const remaining = unlimited ? Infinity : Math.max(0, data.limit - claimed.size)
@@ -125,6 +127,20 @@ function PhotoGallery({ token, data, setData }) {
     setSelected(next)
   }
 
+  async function deliver(list) {
+    if (list.length === 1) return triggerDownloads(list)
+    setZipping({ done: 0, total: list.length }); setMsg('')
+    try {
+      const { downloadAsZip } = await import('../utils/zipDownload')
+      await downloadAsZip(`${data.title}${data.client ? ` - ${data.client}` : ''}`, list, (done, total) => setZipping({ done, total }))
+    } catch (e) {
+      setMsg(`Zip failed (${e.message}). Downloading photos one by one instead.`)
+      triggerDownloads(list)
+    } finally {
+      setZipping(null)
+    }
+  }
+
   async function claim(ids) {
     if (!ids.length) return
     if (!unlimited && !confirm(
@@ -141,7 +157,7 @@ function PhotoGallery({ token, data, setData }) {
       if (!r.ok) { setMsg(json.error || 'Something went wrong.'); return }
       setData(json)
       setSelected(new Set())
-      triggerDownloads((json.photos ?? json.items).filter(i => ids.includes(i.id)))
+      await deliver((json.photos ?? json.items).filter(i => ids.includes(i.id) && i.download))
     } finally {
       setBusy(false)
     }
@@ -154,12 +170,14 @@ function PhotoGallery({ token, data, setData }) {
     <>
       <div className={s.infoBar}>
         <span>{items.length} photos</span>
-        {unlimited
-          ? <button className={s.linkBtn} onClick={() => claim(items.filter(i => !claimed.has(i.id)).map(i => i.id))} disabled={busy}>Download all</button>
-          : <span><b>{remaining}</b> of {data.limit} downloads remaining</span>}
+        {viewOnly
+          ? <span>View only</span>
+          : unlimited
+            ? <button className={s.linkBtn} onClick={() => claim(items.map(i => i.id))} disabled={busy || !!zipping}>↓ Download all ({items.length}) as ZIP</button>
+            : <span><b>{remaining}</b> of {data.limit} downloads remaining</span>}
       </div>
 
-      {claimedItems.length > 0 && (
+      {!viewOnly && claimedItems.length > 0 && (
         <section className={s.claimed}>
           <div className={s.eyebrow}>Your downloads</div>
           <div className={s.claimedList}>
@@ -167,7 +185,7 @@ function PhotoGallery({ token, data, setData }) {
               <a key={i.id} href={i.download} download={i.name} className={s.chip}>↓ {i.name}</a>
             ))}
             {claimedItems.length > 1 && (
-              <button className={s.chip} onClick={() => triggerDownloads(claimedItems)}>↓ Download all again</button>
+              <button className={`${s.chip} ${s.chipStrong}`} onClick={() => deliver(claimedItems)} disabled={!!zipping}>↓ All {claimedItems.length} as ZIP</button>
             )}
           </div>
         </section>
@@ -189,7 +207,7 @@ function PhotoGallery({ token, data, setData }) {
                 onContextMenu={e => e.preventDefault()}
                 draggable={false}
               />
-              {isClaimed
+              {viewOnly ? null : isClaimed
                 ? <a className={s.badge} href={item.download} download={item.name}>↓ Downloaded</a>
                 : !unlimited && (
                   <button
@@ -204,14 +222,14 @@ function PhotoGallery({ token, data, setData }) {
         })}
       </div>
 
-      {(pending.length > 0 || msg) && (
+      {(pending.length > 0 || msg || zipping) && (
         <div className={s.bar} role="status">
-          <span>{msg || `${pending.length} selected`}</span>
-          {pending.length > 0 && (
+          <span>{zipping ? `Preparing ZIP… ${zipping.done}/${zipping.total} photos` : msg || `${pending.length} selected`}</span>
+          {pending.length > 0 && !zipping && (
             <div className={s.barActions}>
               <button className={s.ghost} onClick={() => { setSelected(new Set()); setMsg('') }}>Clear</button>
               <button className={s.cta} onClick={() => claim(pending)} disabled={busy}>
-                {busy ? 'Preparing…' : `Download ${pending.length}`}
+                {busy ? 'Preparing…' : pending.length > 1 ? `Download ${pending.length} as ZIP` : 'Download'}
               </button>
             </div>
           )}
@@ -226,6 +244,7 @@ function PhotoGallery({ token, data, setData }) {
           claimed={claimed}
           selected={selected}
           unlimited={unlimited}
+          viewOnly={viewOnly}
           onToggle={toggle}
         />
       )}
@@ -233,7 +252,7 @@ function PhotoGallery({ token, data, setData }) {
   )
 }
 
-function Lightbox({ items, index, setIndex, claimed, selected, unlimited, onToggle }) {
+function Lightbox({ items, index, setIndex, claimed, selected, unlimited, viewOnly, onToggle }) {
   const item = items[index]
   const go = useCallback(d => setIndex(i => (i + d + items.length) % items.length), [items.length, setIndex])
 
@@ -258,7 +277,7 @@ function Lightbox({ items, index, setIndex, claimed, selected, unlimited, onTogg
       <button className={`${s.nav} ${s.next}`} onClick={e => { e.stopPropagation(); go(1) }} aria-label="Next">›</button>
       <div className={s.lbBar} onClick={e => e.stopPropagation()}>
         <span>{index + 1} / {items.length} · {item.name}</span>
-        {isClaimed
+        {viewOnly ? null : isClaimed
           ? <a className={s.cta} href={item.download} download={item.name}>↓ Download</a>
           : !unlimited && <button className={isSel ? s.cta : s.ghost} onClick={() => onToggle(item.id)}>{isSel ? '✓ Selected' : '+ Select'}</button>}
         <button className={s.ghost} onClick={() => setIndex(null)} aria-label="Close">Close</button>

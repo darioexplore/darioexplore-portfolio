@@ -78,6 +78,7 @@ export default async function handler(req, res) {
           phone: String(b.phone || '').replace(/[^\d+]/g, '').slice(0, 20),
           limit: Math.max(0, parseInt(b.limit, 10) || 0), // 0 = unlimited
           approvers: approverList(b.approvers),
+          allowDownload: b.allowDownload !== false,
           createdAt: Date.now(),
         }
         await redis.set(K.gallery(meta.token), meta)
@@ -93,6 +94,7 @@ export default async function handler(req, res) {
         if (b.limit !== undefined) meta.limit = Math.max(0, parseInt(b.limit, 10) || 0)
         if (b.email !== undefined) meta.email = String(b.email).trim().slice(0, 200)
         if (b.approvers !== undefined) meta.approvers = approverList(b.approvers)
+        if (b.allowDownload !== undefined) meta.allowDownload = !!b.allowDownload
         if (b.phone !== undefined) meta.phone = String(b.phone).replace(/[^\d+]/g, '').slice(0, 20)
         await redis.set(K.gallery(token), meta)
         return res.json(meta)
