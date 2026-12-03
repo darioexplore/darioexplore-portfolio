@@ -20,12 +20,12 @@ export default async function handler(req, res) {
       }
       const tokens = (await redis.smembers(K.index)) || []
       const list = await Promise.all(tokens.map(async token => {
-        const [meta, count, claimed, comments, docCount] = await Promise.all([
+        const [meta, count, claimed, comments, docsHash] = await Promise.all([
           redis.get(K.gallery(token)),
           redis.hlen(K.items(token)),
           redis.scard(K.claimed(token)),
           redis.hlen(K.comments(token)),
-          redis.hlen(K.docs(token)),
+          redis.hgetall(K.docs(token)),
         ])
         let approval = null, photoCount = count, reelCount = 0
         if (meta && count > 0) {
@@ -58,7 +58,9 @@ export default async function handler(req, res) {
           const item = fields?.[1] && parse(fields[1])
           cover = item ? coverOf(item) : null
         }
-        return { ...meta, cover, count, photoCount, reelCount, docCount, claimedCount: claimed, commentCount: comments, approval }
+        const docList = Object.values(docsHash || {}).map(parse)
+        const unpaidCount = docList.filter(d => d.invoice && !d.paid).length
+        return { ...meta, cover, count, photoCount, reelCount, docCount: docList.length, unpaidCount, claimedCount: claimed, commentCount: comments, approval }
       }))
       return res.json(list.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt))
     }
@@ -172,9 +174,24 @@ export default async function handler(req, res) {
       case 'addDoc': {
         if (!(await redis.exists(K.gallery(token)))) return res.status(404).json({ error: 'Not found' })
         if (!b.url) return res.status(400).json({ error: 'url required' })
-        const doc = { id: randomUUID(), name: String(b.name || 'document').slice(0, 200), url: b.url, size: Math.max(0, Number(b.size) || 0), createdAt: Date.now() }
+        const name = String(b.name || 'document').slice(0, 200)
+        const doc = {
+          id: randomUUID(), name, url: b.url, size: Math.max(0, Number(b.size) || 0), createdAt: Date.now(),
+          invoice: b.invoice ?? /invoice|\binv\b|factura|fatura|rechnung|facture/i.test(name), // guess from the filename
+          paid: false,
+        }
         await redis.hset(K.docs(token), { [doc.id]: JSON.stringify(doc) })
         return res.status(201).json(doc)
+      }
+
+      case 'updateDoc': {
+        const raw = await redis.hget(K.docs(token), b.id)
+        if (!raw) return res.status(404).json({ error: 'Not found' })
+        const doc = parse(raw)
+        if (b.invoice !== undefined) doc.invoice = !!b.invoice
+        if (b.paid !== undefined) { doc.paid = !!b.paid; doc.paidAt = b.paid ? Date.now() : undefined }
+        await redis.hset(K.docs(token), { [doc.id]: JSON.stringify(doc) })
+        return res.json(doc)
       }
 
       case 'deleteDoc': {

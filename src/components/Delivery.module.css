@@ -431,3 +431,17 @@
   .docRow { grid-template-columns: 44px 1fr; row-gap: 4px; }
   .docRow .muted, .docDl { grid-column: 2; }
 }
+
+/* ── Invoice status ── */
+.docMeta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.paidTag, .unpaidTag { padding: 3px 8px; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; white-space: nowrap; }
+.paidTag { background: rgba(46,125,79,.12); color: #1F5C39; }
+.unpaidTag { background: rgba(192,57,43,.1); color: var(--accent); }
+.unpaidText { color: var(--accent); }
+.unpaidNote { margin: 0 0 12px; padding: 10px 14px; background: rgba(192,57,43,.07); color: var(--accent); font-size: 13px; text-transform: none; }
+.payBtn { padding: 8px 12px; font-family: var(--font-mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; cursor: pointer; border: 1px solid; white-space: nowrap; }
+.payUnpaid { background: transparent; border-color: var(--accent); color: var(--accent); }
+.payPaid { background: #2E7D4F; border-color: #2E7D4F; color: #fff; }
+.payBtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row { flex-wrap: wrap; }
+@media (max-width: 640px) { .docMeta { justify-content: flex-start; grid-column: 2; } }

@@ -95,7 +95,10 @@ export function publicView({ meta, items, claimed, comments, approvals, docs = [
     cover: meta.cover && !items.some(i => i.id === meta.coverId && isVideo(i)) ? meta.cover : photos[0]?.preview || null,
     highlights: (meta.highlights || []).map(id => photos.find(p => p.id === id)?.preview).filter(Boolean),
     reelThumbs: meta.reelThumbs || {},
-    docs: docs.map(d => ({ id: d.id, name: d.name, size: d.size, createdAt: d.createdAt, download: `${d.url}?download=1` })),
+    docs: docs.map(d => ({
+      id: d.id, name: d.name, size: d.size, createdAt: d.createdAt, download: `${d.url}?download=1`,
+      invoice: !!d.invoice, ...(d.invoice ? { paid: !!d.paid, paidAt: d.paidAt } : {}),
+    })),
     claimed,
     photos,
     videos,

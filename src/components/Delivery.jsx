@@ -116,6 +116,7 @@ function Sections({ token, data, setData }) {
   if (view === 'reels' && reels.length) return <>{back('All files', '')}{reelList}</>
 
   const approved = reels.filter(isDone).length
+  const unpaid = docs.filter(d => d.invoice && !d.paid).length
   return (
     <div className={s.folderGrid}>
       {photos.length > 0 && (
@@ -148,7 +149,7 @@ function Sections({ token, data, setData }) {
           <span className={s.folderBody}>
             <span className={s.folderKind}>Folder</span>
             <span className={s.folderTitle}>Documents</span>
-            <span className={s.muted}>{docs.length} file{docs.length !== 1 ? 's' : ''} · invoices & paperwork</span>
+            <span className={s.muted}>{docs.length} file{docs.length !== 1 ? 's' : ''}{unpaid ? <span className={s.unpaidText}> · {unpaid} unpaid invoice{unpaid > 1 ? 's' : ''}</span> : docs.some(d => d.invoice) ? ' · invoices paid ✓' : ''}</span>
           </span>
         </button>
       )}
@@ -163,11 +164,19 @@ function DocumentList({ docs }) {
   return (
     <section className={s.docList}>
       <div className={s.eyebrow}>Documents</div>
+      {docs.some(d => d.invoice && !d.paid) && (
+        <p className={s.unpaidNote}>{docs.filter(d => d.invoice && !d.paid).length === 1 ? 'There is 1 unpaid invoice. Please find it below.' : `There are ${docs.filter(d => d.invoice && !d.paid).length} unpaid invoices. Please find them below.`} Thank you!</p>
+      )}
       {docs.map(d => (
         <a key={d.id} className={s.docRow} href={d.download} download={d.name}>
           <span className={s.docBadge}>{ext(d.name)}</span>
           <span className={s.docName}>{d.name}</span>
-          <span className={s.muted}>{[fmtSize(d.size), new Date(d.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })].filter(Boolean).join(' · ')}</span>
+          <span className={s.docMeta}>
+            {d.invoice && (d.paid
+              ? <span className={s.paidTag}>✓ Paid{d.paidAt ? ` · ${new Date(d.paidAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}</span>
+              : <span className={s.unpaidTag}>Unpaid</span>)}
+            <span className={s.muted}>{[d.invoice ? 'Invoice' : null, fmtSize(d.size), new Date(d.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })].filter(Boolean).join(' · ')}</span>
+          </span>
           <span className={s.docDl}>↓ Download</span>
         </a>
       ))}

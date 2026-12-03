@@ -120,6 +120,7 @@ export default function DeliveryAdmin() {
                   {g.photoCount > 0 && (g.allowDownload === false ? ' · photos view only' : ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`)}
                   {g.reelCount > 0 && (g.allowVideoDownload ? ' · videos downloadable' : ' · videos view only')}
                   {g.commentCount > 0 && ` · ${g.commentCount} comment${g.commentCount !== 1 ? 's' : ''}`}
+                  {g.unpaidCount > 0 && <span className={s.unpaidText}> · {g.unpaidCount} unpaid invoice{g.unpaidCount > 1 ? 's' : ''}</span>}
                   {g.approval?.final && <span className={s.okText}> · ✓ {g.approval.reels > 1 ? 'All reels approved' : `V${g.approval.version} approved`}</span>}
                   {g.approval && !g.approval.final && g.approval.count > 0 && <span className={s.okText}> · {g.approval.reels > 1 ? `${g.approval.approvedReels}/${g.approval.reels} reels approved` : `${g.approval.count} approval${g.approval.count > 1 ? 's' : ''}`}{g.approval.waiting.length ? `, waiting for ${g.approval.waiting.join(', ')}` : ''}</span>}
                 </div>
@@ -363,6 +364,12 @@ function GalleryEditor({ token, onBack }) {
         {(g.docs || []).map(d => (
           <div key={d.id} className={s.row}>
             <span className={s.rowTitle}><b className={s.rowType}>{(d.name.match(/\.(\w{1,5})$/)?.[1] || 'file').toUpperCase()}</b> {d.name} <span className={s.muted}>· {new Date(d.createdAt).toLocaleDateString()}{d.size ? ` · ${(d.size / 1e6).toFixed(1)} MB` : ''}</span></span>
+            <Choice label={`${d.name} type`} value={!!d.invoice} onChange={v => act({ action: 'updateDoc', id: d.id, invoice: v })} options={[[true, 'Invoice'], [false, 'Document']]} />
+            {d.invoice && (
+              <button className={`${s.payBtn} ${d.paid ? s.payPaid : s.payUnpaid}`} onClick={() => act({ action: 'updateDoc', id: d.id, paid: !d.paid })} title={d.paid ? 'Click to mark unpaid' : 'Click to mark paid'}>
+                {d.paid ? `✓ Paid${d.paidAt ? ` ${new Date(d.paidAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}` : '● Unpaid'}
+              </button>
+            )}
             <a className={s.ghost} href={d.url} target="_blank" rel="noopener noreferrer">Open</a>
             <button className={s.ghost} onClick={() => act({ action: 'deleteDoc', id: d.id }, `Delete ${d.name}? The client won't see it anymore.`)}>Delete</button>
           </div>
