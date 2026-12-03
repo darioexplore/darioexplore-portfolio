@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { uploadFile } from '../utils/r2upload'
 import s from './Delivery.module.css'
 import VideoReview, { reelsOf, approvalState } from './VideoReview'
@@ -711,19 +711,25 @@ function UploadPanel({ uploads, onClear }) {
   )
 }
 
-// Click ✎ to rename in place · Enter saves · Esc cancels.
+// Click ✎ to rename in place · Enter or clicking away saves · Esc cancels.
 function InlineName({ value, onSave, className, label }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(value)
   const [busy, setBusy] = useState(false)
-  const start = () => { setText(value); setEditing(true) }
+  const [err, setErr] = useState('')
+  const cancelled = useRef(false)
+  const start = () => { setText(value); setErr(''); cancelled.current = false; setEditing(true) }
   const save = async () => {
+    if (cancelled.current || busy) return
     const t = text.trim()
     if (!t || t === value) { setEditing(false); return }
-    setBusy(true)
-    await onSave(t)
-    setBusy(false); setEditing(false)
+    setBusy(true); setErr('')
+    const ok = await onSave(t)
+    setBusy(false)
+    if (ok === false) { setErr("Couldn't save, try again"); return }
+    setEditing(false)
   }
+  const cancel = () => { cancelled.current = true; setEditing(false); setErr('') }
   if (!editing) {
     return (
       <span className={`${s.inlineName} ${className || ''}`}>
@@ -740,12 +746,14 @@ function InlineName({ value, onSave, className, label }) {
         autoFocus
         disabled={busy}
         onChange={e => setText(e.target.value)}
-        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } if (e.key === 'Escape') setEditing(false) }}
+        onBlur={save}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') cancel() }}
         aria-label={`New ${label} name`}
         maxLength={200}
       />
-      <button className={s.cta} onClick={save} disabled={busy}>{busy ? '…' : 'Save'}</button>
-      <button className={s.ghost} onClick={() => setEditing(false)}>Cancel</button>
+      <button className={s.cta} onMouseDown={e => e.preventDefault()} onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+      <button className={s.ghost} onMouseDown={e => { e.preventDefault(); cancel() }}>Cancel</button>
+      {err && <span className={s.err}>{err}</span>}
     </span>
   )
 }
