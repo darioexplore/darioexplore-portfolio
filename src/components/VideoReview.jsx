@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import s from './Delivery.module.css'
+import { canPrefetch, queueDownload, downloadFully } from '../utils/prefetch'
 
 const COLORS = ['#E53935', '#FFD400', '#FFFFFF', '#00C2FF']
 const COMMON_FPS = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60]
@@ -60,7 +61,7 @@ export function reelsOf(videos = [], names = {}) {
 const vLabel = (v, idx) => `V${v.version ?? idx + 1}`
 
 // onReply(parent, text, name) → saved reply; admin passes its own (posts as Dario).
-export default function VideoReview({ token, data, setData, admin, onReply, onComment, onUnapprove, onSetThumb }) {
+export default function VideoReview({ token, data, setData, admin, onReply, onComment, onUnapprove, onSetThumb, active = true }) {
   const latest = data.items[data.items.length - 1]
   const [activeId, setActiveId] = useState(null) // null = follow the latest version
   const video = data.items.find(i => i.id === activeId) || latest
@@ -83,12 +84,12 @@ export default function VideoReview({ token, data, setData, admin, onReply, onCo
         </div>
       )}
       <Player key={video.id + video.url} token={token} video={video} comments={data.comments.filter(c => c.itemId === video.id)} setData={setData} admin={admin} onReply={onReply} onComment={onComment}
-        approvals={[].concat(data.approvals?.[video.id] || [])} approvers={data.approvers || []} onSetThumb={onSetThumb} poster={data.poster} label={vLabel(video, data.items.indexOf(video))} isLatest={video === latest} onUnapprove={onUnapprove} />
+        approvals={[].concat(data.approvals?.[video.id] || [])} approvers={data.approvers || []} onSetThumb={onSetThumb} poster={data.poster} active={active} label={vLabel(video, data.items.indexOf(video))} isLatest={video === latest} onUnapprove={onUnapprove} />
     </div>
   )
 }
 
-function Player({ token, video, comments: all, setData, admin, onReply, onComment, approvals, approvers, label, isLatest, onUnapprove, onSetThumb, poster }) {
+function Player({ token, video, comments: all, setData, admin, onReply, onComment, approvals, approvers, label, isLatest, onUnapprove, onSetThumb, poster, active = true }) {
   const [thumbState, setThumbState] = useState('') // '' | 'saving' | 'saved' | error text
   const comments = all.filter(c => !c.parentId)
   const repliesOf = id => all.filter(c => c.parentId === id).sort((a, b) => a.createdAt - b.createdAt)
@@ -117,6 +118,26 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [loadError, setLoadError] = useState(false)
+  const [blobSrc, setBlobSrc] = useState(null) // whole file in memory once downloaded
+  const [cachePct, setCachePct] = useState(0)
+  const restore = useRef(null) // { t, playing } carried over when switching to the local copy
+
+  // Download the latest version completely in the background; then play it locally.
+  useEffect(() => {
+    if (!isLatest || !canPrefetch()) return
+    const ctrl = new AbortController()
+    let objectUrl
+    queueDownload(async () => {
+      if (ctrl.signal.aborted) return
+      const blob = await downloadFully(video.url, { signal: ctrl.signal, onProgress: setCachePct }).catch(() => null)
+      if (!blob || ctrl.signal.aborted) return
+      const v = vRef.current
+      restore.current = v ? { t: v.currentTime, playing: !v.paused } : null
+      objectUrl = URL.createObjectURL(blob)
+      setBlobSrc(objectUrl)
+    }, active)
+    return () => { ctrl.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [video.url, isLatest]) // eslint-disable-line react-hooks/exhaustive-deps
   const [buffering, setBuffering] = useState(true)
 
   const frame = frameOf(t, fps)
@@ -197,7 +218,11 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
   }, [playing])
 
   // Keyboard: space = play/pause, ←/→ = one frame, shift = one second
+  // Hidden (pre-loading) players: no keyboard shortcuts, and stop playback when hidden.
+  useEffect(() => { if (!active) vRef.current?.pause() }, [active])
+
   useEffect(() => {
+    if (!active) return
     const onKey = e => {
       if (['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return
       if (e.key === ' ') { e.preventDefault(); togglePlay() }
@@ -206,13 +231,19 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [togglePlay, step, seekTo])
+  }, [togglePlay, step, seekTo, active])
 
   async function onLoaded(e) {
     const v = e.currentTarget
     setLoadError(false)
     setMeta({ w: v.videoWidth, h: v.videoHeight, duration: v.duration })
-    setT(0)
+    const r = restore.current
+    restore.current = null
+    if (r) { // switched to the local copy mid-session: keep position and play state
+      v.currentTime = r.t
+      setT(r.t)
+      if (r.playing) v.play().catch(() => {})
+    } else setT(0)
   }
 
   // ── timeline scrubbing ──
@@ -359,7 +390,7 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
         <div ref={wrapRef} className={s.stage} style={stageStyle}>
           <video
             ref={vRef}
-            src={video.url}
+            src={blobSrc || video.url}
             playsInline
             preload="auto"
             muted={muted}
@@ -416,7 +447,7 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
           <button className={s.ctl} onClick={() => step(-1)} aria-label="Previous frame" title="Previous frame (←)">‹</button>
           <button className={s.ctl} onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'} title="Play / pause (space)">{playing ? '❚❚' : '▶'}</button>
           <button className={s.ctl} onClick={() => step(1)} aria-label="Next frame" title="Next frame (→)">›</button>
-          <span className={s.tc}>{timecode(t, fps)} <span className={s.mutedTc}>/ {timecode(duration, fps)} · F{frame} · {fps}fps</span></span>
+          <span className={s.tc}>{timecode(t, fps)} <span className={s.mutedTc}>/ {timecode(duration, fps)} · F{frame} · {fps}fps{blobSrc ? ' · fully loaded ✓' : cachePct > 0 ? ` · loading ${Math.round(cachePct * 100)}%` : ''}</span></span>
           <span className={s.spacer} />
           <button className={`${s.ctl} ${drawMode ? s.ctlOn : ''}`} onClick={startDraw} aria-pressed={drawMode} title="Draw on this frame">✎ Draw</button>
           {drawMode && COLORS.map(c => (

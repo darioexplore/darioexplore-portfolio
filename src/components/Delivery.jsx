@@ -69,22 +69,39 @@ const ReelThumb = ({ data, reel }) => data.reelThumbs?.[reel.id]
   ? <img src={data.reelThumbs[reel.id]} alt="" loading="lazy" />
   : <video src={`${reel.latest.url}#t=1`} preload="metadata" muted playsInline />
 
+// Every reel's player is mounted as soon as the page opens (hidden until opened), so the
+// video starts buffering while the client looks around; opening a reel reveals that same,
+// already-loading player instead of creating a fresh one.
 function Sections({ token, data, setData }) {
-  const photos = data.photos ?? (data.type === 'photos' ? data.items : [])
   const reels = reelsOf(data.videos ?? (data.type === 'video' ? data.items : []), data.reelNames)
+  const { content, activeReel } = sectionsView({ token, data, setData, reels })
+  return (
+    <>
+      {content}
+      {reels.map(r => (
+        <div key={r.id} hidden={r !== activeReel}>
+          <VideoReview token={token} active={r === activeReel} data={{ ...data, items: r.versions, poster: data.reelThumbs?.[r.id] }} setData={setData} />
+        </div>
+      ))}
+    </>
+  )
+}
+
+function sectionsView({ token, data, setData, reels }) {
+  const photos = data.photos ?? (data.type === 'photos' ? data.items : [])
   const docs = data.docs || []
   const [view, go] = useHashView()
   const isDone = r => approvalState(data.approvals?.[r.latest.id], data.approvers).final
   const kinds = [photos.length && 'photos', reels.length && 'reels', docs.length && 'docs'].filter(Boolean)
 
-  if (!kinds.length) return <p className={s.center}>Your files will appear here soon.</p>
+  if (!kinds.length) return { content: <p className={s.center}>Your files will appear here soon.</p> }
 
   const reelId = view.startsWith('reel=') ? view.slice(5) : null
   const reel = reels.find(r => r.id === reelId) || (reels.length === 1 && view === 'reels' ? reels[0] : null)
 
   const photoGallery = <PhotoGallery token={token} data={{ ...data, items: photos }} setData={setData} />
   const docList = <DocumentList docs={docs} />
-  const review = r => <VideoReview key={r.id} token={token} data={{ ...data, items: r.versions, poster: data.reelThumbs?.[r.id] }} setData={setData} />
+  const review = r => ({ content: null, activeReel: r }) // the player itself is rendered (pre-mounted) by Sections
   const reelList = (
     <div className={s.folderGrid}>
       {reels.map(r => (
@@ -103,21 +120,21 @@ function Sections({ token, data, setData }) {
 
   // Only one kind of content → show it directly.
   if (kinds.length === 1) {
-    if (photos.length) return photoGallery
-    if (docs.length) return docList
+    if (photos.length) return { content: photoGallery }
+    if (docs.length) return { content: docList }
     if (reels.length === 1) return review(reels[0])
-    return reel ? <>{back('All reels', '')}{review(reel)}</> : reelList
+    return reel ? { content: back('All reels', ''), activeReel: reel } : { content: reelList }
   }
 
   // Several kinds → folders.
-  if (view === 'photos' && photos.length) return <>{back('All files', '')}{photoGallery}</>
-  if (view === 'docs' && docs.length) return <>{back('All files', '')}{docList}</>
-  if (reel) return <>{back(reels.length > 1 ? 'All reels' : 'All files', reels.length > 1 ? 'reels' : '')}{review(reel)}</>
-  if (view === 'reels' && reels.length) return <>{back('All files', '')}{reelList}</>
+  if (view === 'photos' && photos.length) return { content: <>{back('All files', '')}{photoGallery}</> }
+  if (view === 'docs' && docs.length) return { content: <>{back('All files', '')}{docList}</> }
+  if (reel) return { content: back(reels.length > 1 ? 'All reels' : 'All files', reels.length > 1 ? 'reels' : ''), activeReel: reel }
+  if (view === 'reels' && reels.length) return { content: <>{back('All files', '')}{reelList}</> }
 
   const approved = reels.filter(isDone).length
   const unpaid = docs.filter(d => d.invoice && !d.paid).length
-  return (
+  return { content: (
     <div className={s.folderGrid}>
       {photos.length > 0 && (
         <button className={s.folder} onClick={() => go('photos')}>
@@ -154,7 +171,7 @@ function Sections({ token, data, setData }) {
         </button>
       )}
     </div>
-  )
+  ) }
 }
 
 const ext = name => (name.match(/\.(\w{1,5})$/)?.[1] || 'file').toUpperCase()
