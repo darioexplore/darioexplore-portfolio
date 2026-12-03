@@ -43,7 +43,8 @@ async function serve(req, env, key, url) {
   h.set('Accept-Ranges', 'bytes')
   h.set('Cache-Control', 'public, max-age=31536000, immutable')
   if (url.searchParams.has('download')) {
-    const name = (obj.customMetadata?.filename || key.split('/').pop()).replace(/"/g, '')
+    const asked = (url.searchParams.get('name') || '').replace(/[\\/:*?"<>|\r\n]+/g, '-').trim().slice(0, 200)
+    const name = (asked || obj.customMetadata?.filename || key.split('/').pop()).replace(/"/g, '')
     h.set('Content-Disposition', `attachment; filename="${name}"; filename*=UTF-8''${encodeURIComponent(name)}`)
   }
   if (!('body' in obj)) return new Response(null, { status: 304, headers: h })

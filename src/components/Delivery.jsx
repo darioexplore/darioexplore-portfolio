@@ -71,7 +71,7 @@ const ReelThumb = ({ data, reel }) => data.reelThumbs?.[reel.id]
 
 function Sections({ token, data, setData }) {
   const photos = data.photos ?? (data.type === 'photos' ? data.items : [])
-  const reels = reelsOf(data.videos ?? (data.type === 'video' ? data.items : []))
+  const reels = reelsOf(data.videos ?? (data.type === 'video' ? data.items : []), data.reelNames)
   const docs = data.docs || []
   const [view, go] = useHashView()
   const isDone = r => approvalState(data.approvals?.[r.latest.id], data.approvers).final

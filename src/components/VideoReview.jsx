@@ -44,7 +44,7 @@ export function approvalState(list, approvers = []) {
 }
 
 // Group video files into reels (each reel = its versions, oldest first).
-export function reelsOf(videos = []) {
+export function reelsOf(videos = [], names = {}) {
   const map = new Map()
   for (const v of videos) {
     const id = v.reel || 'main'
@@ -53,7 +53,7 @@ export function reelsOf(videos = []) {
   }
   return [...map].map(([id, versions]) => {
     versions.sort((a, b) => (a.version ?? 0) - (b.version ?? 0) || (a.createdAt ?? 0) - (b.createdAt ?? 0))
-    return { id, versions, latest: versions[versions.length - 1], name: versions[0].name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' ') }
+    return { id, versions, latest: versions[versions.length - 1], name: names[id] || versions[0].name.replace(/\.\w+$/, '').replace(/[_-]+/g, ' ') }
   })
 }
 

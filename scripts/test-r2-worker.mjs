@@ -17,6 +17,8 @@ let r = await fetch(p.url)
 assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'image/jpeg'); assert.equal(md5(Buffer.from(await r.arrayBuffer())), md5(photo))
 r = await fetch(p.url + '?download=1')
 assert.match(r.headers.get('content-disposition'), /attachment; filename="Kimpton HK 41.jpg"/); await r.arrayBuffer()
+r = await fetch(p.url + '?download=1&name=' + encodeURIComponent('Renamed: final/v2.jpg')) // custom download name
+assert.match(r.headers.get('content-disposition'), /filename="Renamed- final-v2.jpg"/); await r.arrayBuffer()
 
 // 2. bad / expired signatures rejected
 assert.equal((await fetch(p.putUrl.replace(/sig=\w/, 'sig=0'), { method: 'PUT', body: 'x' })).status, 403)

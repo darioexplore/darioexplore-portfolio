@@ -198,7 +198,7 @@ function GalleryEditor({ token, onBack }) {
   const { meta, items, claimed, comments } = g
   const claimedSet = new Set(claimed)
   const photos = items.filter(i => !i.url)
-  const reels = reelsOf(items.filter(i => i.url))
+  const reels = reelsOf(items.filter(i => i.url), meta.reelNames)
 
   const setUp = (name, patch) => setUploads(u => u.map(x => (x.name === name ? { ...x, ...patch } : x)))
   const sign = (kind, name) => api('POST', { action: 'signUpload', token, kind, name })
@@ -363,7 +363,7 @@ function GalleryEditor({ token, onBack }) {
         {filePicker('+ Upload invoices / documents (PDF, etc.)', { accept: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip,.png,.jpg,.jpeg', multiple: true, big: true, onPick: f => upload(f, 'docs') })}
         {(g.docs || []).map(d => (
           <div key={d.id} className={s.row}>
-            <span className={s.rowTitle}><b className={s.rowType}>{(d.name.match(/\.(\w{1,5})$/)?.[1] || 'file').toUpperCase()}</b> {d.name} <span className={s.muted}>· {new Date(d.createdAt).toLocaleDateString()}{d.size ? ` · ${(d.size / 1e6).toFixed(1)} MB` : ''}</span></span>
+            <span className={s.rowTitle}><b className={s.rowType}>{(d.name.match(/\.(\w{1,5})$/)?.[1] || 'file').toUpperCase()}</b> <InlineName value={d.name} label="document" onSave={name => act({ action: 'updateDoc', id: d.id, name })} /> <span className={s.muted}>· {new Date(d.createdAt).toLocaleDateString()}{d.size ? ` · ${(d.size / 1e6).toFixed(1)} MB` : ''}</span></span>
             <Choice label={`${d.name} type`} value={!!d.invoice} onChange={v => act({ action: 'updateDoc', id: d.id, invoice: v })} options={[[true, 'Invoice'], [false, 'Document']]} />
             {d.invoice && (
               <button className={`${s.payBtn} ${d.paid ? s.payPaid : s.payUnpaid}`} onClick={() => act({ action: 'updateDoc', id: d.id, paid: !d.paid })} title={d.paid ? 'Click to mark unpaid' : 'Click to mark paid'}>
@@ -412,7 +412,7 @@ function ReelAdmin({ reel, token, g, setG, act, filePicker, onNewVersion, onRepl
             {g.meta.reelThumbs?.[reel.id] ? <img src={g.meta.reelThumbs[reel.id]} alt="" /> : <video src={`${reel.latest.url}#t=1`} preload="metadata" muted playsInline />}
           </span>
           <div>
-          <div className={s.reelName}>{reel.name}</div>
+          <InlineName className={s.reelName} value={reel.name} label="reel" onSave={name => act({ action: 'setReelName', reel: reel.id, name })} />
           <div className={s.muted}>
             {reel.versions.length} version{reel.versions.length > 1 ? 's' : ''} · {reelComments.length} comment{reelComments.length !== 1 ? 's' : ''}
             {st.final ? <span className={s.okText}> · ✓ V{reel.latest.version ?? reel.versions.length} approved</span> : st.count > 0 && <span className={s.okText}> · {st.count} approval{st.count > 1 ? 's' : ''}{st.waiting.length ? `, waiting for ${st.waiting.join(', ')}` : ''}</span>}
@@ -695,5 +695,44 @@ function UploadPanel({ uploads, onClear }) {
         </div>
       )}
     </aside>
+  )
+}
+
+// Click ✎ to rename in place · Enter saves · Esc cancels.
+function InlineName({ value, onSave, className, label }) {
+  const [editing, setEditing] = useState(false)
+  const [text, setText] = useState(value)
+  const [busy, setBusy] = useState(false)
+  const start = () => { setText(value); setEditing(true) }
+  const save = async () => {
+    const t = text.trim()
+    if (!t || t === value) { setEditing(false); return }
+    setBusy(true)
+    await onSave(t)
+    setBusy(false); setEditing(false)
+  }
+  if (!editing) {
+    return (
+      <span className={`${s.inlineName} ${className || ''}`}>
+        {value}
+        <button className={s.renameBtn} onClick={start} aria-label={`Rename ${label}`} title="Rename">✎</button>
+      </span>
+    )
+  }
+  return (
+    <span className={s.inlineEdit}>
+      <input
+        className={s.input}
+        value={text}
+        autoFocus
+        disabled={busy}
+        onChange={e => setText(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } if (e.key === 'Escape') setEditing(false) }}
+        aria-label={`New ${label} name`}
+        maxLength={200}
+      />
+      <button className={s.cta} onClick={save} disabled={busy}>{busy ? '…' : 'Save'}</button>
+      <button className={s.ghost} onClick={() => setEditing(false)}>Cancel</button>
+    </span>
   )
 }

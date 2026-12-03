@@ -189,6 +189,12 @@ export default async function handler(req, res) {
         if (!raw) return res.status(404).json({ error: 'Not found' })
         const doc = parse(raw)
         if (b.invoice !== undefined) doc.invoice = !!b.invoice
+        if (b.name !== undefined) {
+          const name = String(b.name).trim().slice(0, 200)
+          if (!name) return res.status(400).json({ error: 'Name required' })
+          const ext = doc.name.match(/\.\w{1,5}$/)?.[0] || ''
+          doc.name = ext && !name.toLowerCase().endsWith(ext.toLowerCase()) ? name + ext : name // keep .pdf
+        }
         if (b.paid !== undefined) { doc.paid = !!b.paid; doc.paidAt = b.paid ? Date.now() : undefined }
         await redis.hset(K.docs(token), { [doc.id]: JSON.stringify(doc) })
         return res.json(doc)
@@ -201,6 +207,18 @@ export default async function handler(req, res) {
           await redis.hdel(K.docs(token), b.id)
         }
         return res.json({ ok: true })
+      }
+
+      case 'setReelName': {
+        const meta = await redis.get(K.gallery(token))
+        const name = String(b.name ?? '').trim().slice(0, 120)
+        if (!meta || !b.reel) return res.status(404).json({ error: 'Not found' })
+        const reelNames = { ...(meta.reelNames || {}) }
+        if (name) reelNames[String(b.reel).slice(0, 40)] = name
+        else delete reelNames[b.reel] // empty → back to the file name
+        const next = { ...meta, reelNames }
+        await redis.set(K.gallery(token), next)
+        return res.json(next)
       }
 
       case 'setReelThumb': {
