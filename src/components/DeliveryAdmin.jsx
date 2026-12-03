@@ -316,19 +316,7 @@ function GalleryEditor({ token, onBack }) {
         </div>
       </form>
 
-      {uploads.length > 0 && (
-        <section className={s.adminList}>
-          <div className={s.uploads}>
-            {uploads.map(u => (
-              <div key={u.name} className={s.uploadRow}>
-                <span>{u.name}</span>
-                <span className={u.error ? s.err : s.muted}>{u.error || (u.done ? 'Done ✓' : u.pct === 0 && u.note ? u.note : `${u.pct}%`)}</span>
-              </div>
-            ))}
-            <button className={s.linkBtn} onClick={() => setUploads(u => u.filter(x => !x.done))}>Clear finished</button>
-          </div>
-        </section>
-      )}
+      {uploads.length > 0 && <UploadPanel uploads={uploads} onClear={() => setUploads(u => u.filter(x => !x.done && !x.error))} />}
 
       {/* ── Photos ── */}
       {(meta.sections?.photos !== false || photos.length > 0) && <>
@@ -618,3 +606,51 @@ const settingsPayload = v => ({
   allowDownload: v.allowDownload, allowVideoDownload: v.allowVideoDownload,
   limit: v.allowDownload ? v.limit : 0, approvers: v.approvers,
 })
+
+// Always-visible upload progress (bottom-right), so it's clear something is happening
+// wherever you are on the page.
+function UploadPanel({ uploads, onClear }) {
+  const [open, setOpen] = useState(true)
+  const active = uploads.filter(u => !u.done && !u.error)
+  const failed = uploads.filter(u => u.error)
+  const title = active.length
+    ? `Uploading ${active.length} file${active.length > 1 ? 's' : ''}…`
+    : failed.length ? `${failed.length} upload${failed.length > 1 ? 's' : ''} failed` : `All ${uploads.length} uploads done ✓`
+
+  useEffect(() => {
+    if (!active.length) return
+    const warn = e => { e.preventDefault(); e.returnValue = '' } // closing the tab would stop uploads
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [active.length])
+
+  return (
+    <aside className={`${s.uploadPanel} ${failed.length && !active.length ? s.uploadPanelErr : ''}`} role="status" aria-live="polite">
+      <div className={s.uploadPanelHead}>
+        <button className={s.uploadPanelTitle} onClick={() => setOpen(o => !o)} aria-expanded={open}>{title} {open ? '▾' : '▴'}</button>
+        {!active.length && <button className={s.uploadPanelX} onClick={onClear} aria-label="Close">×</button>}
+      </div>
+      {open && (
+        <div className={s.uploadPanelList}>
+          {active.length > 0 && <p className={s.uploadPanelHint}>Keep this tab open until it finishes.</p>}
+          {uploads.map(u => (
+            <div key={u.name} className={s.uploadItem}>
+              <div className={s.uploadItemTop}>
+                <span className={s.uploadItemName}>{u.name}</span>
+                <span className={u.error ? s.err : s.muted}>{u.error ? 'Failed' : u.done ? '✓' : u.note && u.pct === 0 ? '' : `${u.pct}%`}</span>
+              </div>
+              {u.error
+                ? <div className={s.err}>{u.error}</div>
+                : !u.done && (
+                  <>
+                    <div className={s.uploadBar}><div className={s.uploadBarFill} style={{ width: `${u.note && u.pct === 0 ? 0 : u.pct}%` }} /></div>
+                    {u.note && <div className={s.uploadItemNote}>{u.note}</div>}
+                  </>
+                )}
+            </div>
+          ))}
+        </div>
+      )}
+    </aside>
+  )
+}
