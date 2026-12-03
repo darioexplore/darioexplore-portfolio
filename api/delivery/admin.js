@@ -196,6 +196,12 @@ export default async function handler(req, res) {
           doc.name = ext && !name.toLowerCase().endsWith(ext.toLowerCase()) ? name + ext : name // keep .pdf
         }
         if (b.paid !== undefined) { doc.paid = !!b.paid; doc.paidAt = b.paid ? Date.now() : undefined }
+        if (b.paidAt !== undefined && doc.paid) {
+          // "YYYY-MM-DD" from a date picker → midday UTC, so it reads as the same day in every timezone
+          const t = Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(b.paidAt) ? `${b.paidAt}T12:00:00Z` : b.paidAt)
+          if (Number.isNaN(t) || t > Date.now() + 864e5) return res.status(400).json({ error: 'Invalid payment date' })
+          doc.paidAt = t
+        }
         await redis.hset(K.docs(token), { [doc.id]: JSON.stringify(doc) })
         return res.json(doc)
       }

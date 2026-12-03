@@ -367,8 +367,21 @@ function GalleryEditor({ token, onBack }) {
             <Choice label={`${d.name} type`} value={!!d.invoice} onChange={v => act({ action: 'updateDoc', id: d.id, invoice: v })} options={[[true, 'Invoice'], [false, 'Document']]} />
             {d.invoice && (
               <button className={`${s.payBtn} ${d.paid ? s.payPaid : s.payUnpaid}`} onClick={() => act({ action: 'updateDoc', id: d.id, paid: !d.paid })} title={d.paid ? 'Click to mark unpaid' : 'Click to mark paid'}>
-                {d.paid ? `✓ Paid${d.paidAt ? ` ${new Date(d.paidAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}` : '● Unpaid'}
+                {d.paid ? '✓ Paid' : '● Unpaid'}
               </button>
+            )}
+            {d.invoice && d.paid && (
+              <label className={s.paidOn}>
+                on
+                <input
+                  type="date"
+                  className={s.input}
+                  value={d.paidAt ? new Date(d.paidAt - new Date(d.paidAt).getTimezoneOffset() * 6e4).toISOString().slice(0, 10) : ''}
+                  max={new Date().toISOString().slice(0, 10)}
+                  onChange={e => e.target.value && act({ action: 'updateDoc', id: d.id, paidAt: e.target.value })}
+                  aria-label={`Payment date for ${d.name}`}
+                />
+              </label>
             )}
             <a className={s.ghost} href={d.url} target="_blank" rel="noopener noreferrer">Open</a>
             <button className={s.ghost} onClick={() => act({ action: 'deleteDoc', id: d.id }, `Delete ${d.name}? The client won't see it anymore.`)}>Delete</button>
