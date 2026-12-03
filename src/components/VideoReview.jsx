@@ -81,7 +81,7 @@ export function reelsOf(videos = []) {
 const vLabel = (v, idx) => `V${v.version ?? idx + 1}`
 
 // onReply(parent, text, name) → saved reply; admin passes its own (posts as Dario).
-export default function VideoReview({ token, data, setData, admin, onReply, onComment, onUnapprove }) {
+export default function VideoReview({ token, data, setData, admin, onReply, onComment, onUnapprove, onSetThumb }) {
   const latest = data.items[data.items.length - 1]
   const [activeId, setActiveId] = useState(null) // null = follow the latest version
   const video = data.items.find(i => i.id === activeId) || latest
@@ -104,12 +104,13 @@ export default function VideoReview({ token, data, setData, admin, onReply, onCo
         </div>
       )}
       <Player key={video.id + video.url} token={token} video={video} comments={data.comments.filter(c => c.itemId === video.id)} setData={setData} admin={admin} onReply={onReply} onComment={onComment}
-        approvals={[].concat(data.approvals?.[video.id] || [])} approvers={data.approvers || []} label={vLabel(video, data.items.indexOf(video))} isLatest={video === latest} onUnapprove={onUnapprove} />
+        approvals={[].concat(data.approvals?.[video.id] || [])} approvers={data.approvers || []} onSetThumb={onSetThumb} label={vLabel(video, data.items.indexOf(video))} isLatest={video === latest} onUnapprove={onUnapprove} />
     </div>
   )
 }
 
-function Player({ token, video, comments: all, setData, admin, onReply, onComment, approvals, approvers, label, isLatest, onUnapprove }) {
+function Player({ token, video, comments: all, setData, admin, onReply, onComment, approvals, approvers, label, isLatest, onUnapprove, onSetThumb }) {
+  const [thumbState, setThumbState] = useState('') // '' | 'saving' | 'saved' | error text
   const comments = all.filter(c => !c.parentId)
   const repliesOf = id => all.filter(c => c.parentId === id).sort((a, b) => a.createdAt - b.createdAt)
   const [replyTo, setReplyTo] = useState(null)
@@ -363,6 +364,7 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
             playsInline
             preload="auto"
             muted={muted}
+            crossOrigin="anonymous"
             onLoadedMetadata={onLoaded}
             onPlay={() => setPlaying(true)}
             onPause={() => { setPlaying(false); setT(vRef.current.currentTime) }}
@@ -426,6 +428,21 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
           </>}
           <button className={s.ctl} onClick={() => setMuted(m => !m)} aria-label={muted ? 'Unmute' : 'Mute'}>{muted ? '🔇' : '🔊'}</button>
           <button className={s.ctl} onClick={() => wrapRef.current?.requestFullscreen?.()} aria-label="Fullscreen">⛶</button>
+          {onSetThumb && (
+            <button className={s.ctl} disabled={thumbState === 'saving'} title="Use the frame on screen as this reel's thumbnail" onClick={async () => {
+              const v = vRef.current
+              if (!v?.videoWidth) return
+              v.pause(); setThumbState('saving')
+              try {
+                const scale = Math.min(1, 1600 / v.videoWidth)
+                const c = Object.assign(document.createElement('canvas'), { width: Math.round(v.videoWidth * scale), height: Math.round(v.videoHeight * scale) })
+                c.getContext('2d').drawImage(v, 0, 0, c.width, c.height)
+                const blob = await new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('capture failed'))), 'image/jpeg', 0.85))
+                await onSetThumb(blob)
+                setThumbState('saved'); setTimeout(() => setThumbState(''), 2000)
+              } catch (e) { setThumbState(e.message || 'Failed') }
+            }}>{thumbState === 'saving' ? 'Saving…' : thumbState === 'saved' ? 'Thumbnail set ✓' : thumbState ? `⚠ ${thumbState}` : '🖼 Set as thumbnail'}</button>
+          )}
           {video.download && <a className={`${s.ctl} ${s.ctlDownload}`} href={video.download} download={video.name} title="Download this version (original quality)">↓ Download</a>}
         </div>
 

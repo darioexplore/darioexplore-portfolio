@@ -379,11 +379,17 @@ function ReelAdmin({ reel, token, g, setG, act, filePicker, onNewVersion, onRepl
   return (
     <article className={s.reelCard}>
       <div className={s.reelHead}>
-        <div>
+        <div className={s.reelHeadMain}>
+          <span className={s.reelThumb}>
+            {g.meta.reelThumbs?.[reel.id] ? <img src={g.meta.reelThumbs[reel.id]} alt="" /> : <video src={`${reel.latest.url}#t=1`} preload="metadata" muted playsInline />}
+          </span>
+          <div>
           <div className={s.reelName}>{reel.name}</div>
           <div className={s.muted}>
             {reel.versions.length} version{reel.versions.length > 1 ? 's' : ''} · {reelComments.length} comment{reelComments.length !== 1 ? 's' : ''}
             {st.final ? <span className={s.okText}> · ✓ V{reel.latest.version ?? reel.versions.length} approved</span> : st.count > 0 && <span className={s.okText}> · {st.count} approval{st.count > 1 ? 's' : ''}{st.waiting.length ? `, waiting for ${st.waiting.join(', ')}` : ''}</span>}
+          </div>
+          {!g.meta.reelThumbs?.[reel.id] && <div className={s.muted} style={{ fontSize: 11 }}>Tip: Open review → pause on a frame → 🖼 Set as thumbnail</div>}
           </div>
         </div>
         <div className={s.formRow}>
@@ -404,6 +410,12 @@ function ReelAdmin({ reel, token, g, setG, act, filePicker, onNewVersion, onRepl
           onReply={(parent, text) => api('POST', { action: 'reply', token, parentId: parent.id, text })}
           onComment={payload => api('POST', { action: 'comment', token, ...payload })}
           onUnapprove={(itemId, key) => api('POST', { action: 'unapprove', token, itemId, key })}
+          onSetThumb={async blob => {
+            const sig = await api('POST', { action: 'signUpload', token, kind: 'prev', name: `${reel.id}-thumb.jpg` })
+            await uploadFile(sig, new Blob([blob], { type: 'image/jpeg' }))
+            const meta = await api('POST', { action: 'setReelThumb', token, reel: reel.id, url: sig.url })
+            setG(prev => ({ ...prev, meta }))
+          }}
           data={{ items: reel.versions, comments: g.comments, approvals: g.approvals, approvers: g.meta.approvers || [] }}
           setData={updater => setG(prev => ({ ...prev, ...updater({ items: reel.versions, comments: prev.comments, approvals: prev.approvals, approvers: prev.meta.approvers || [] }) }))}
           admin={c => (

@@ -65,6 +65,10 @@ function useHashView() {
   return [view, go]
 }
 
+const ReelThumb = ({ data, reel }) => data.reelThumbs?.[reel.id]
+  ? <img src={data.reelThumbs[reel.id]} alt="" loading="lazy" />
+  : <video src={`${reel.latest.url}#t=1`} preload="metadata" muted playsInline />
+
 function Sections({ token, data, setData }) {
   const photos = data.photos ?? (data.type === 'photos' ? data.items : [])
   const reels = reelsOf(data.videos ?? (data.type === 'video' ? data.items : []))
@@ -83,7 +87,7 @@ function Sections({ token, data, setData }) {
     <div className={s.folderGrid}>
       {reels.map(r => (
         <button key={r.id} className={s.folder} onClick={() => go(`reel=${r.id}`)}>
-          <span className={s.folderThumb}><video src={`${r.latest.url}#t=1`} preload="metadata" muted playsInline /></span>
+          <span className={s.folderThumb}><ReelThumb data={data} reel={r} /></span>
           <span className={s.folderBody}>
             <span className={s.folderKind}>{isDone(r) ? '✓ Approved' : 'Reel'}</span>
             <span className={s.folderTitle}>{r.name}</span>
@@ -121,7 +125,7 @@ function Sections({ token, data, setData }) {
         </span>
       </button>
       <button className={s.folder} onClick={() => go(reels.length === 1 ? `reel=${reels[0].id}` : 'reels')}>
-        <span className={s.folderThumb}><video src={`${reels[0].latest.url}#t=1`} preload="metadata" muted playsInline /></span>
+        <span className={s.folderThumb}><ReelThumb data={data} reel={reels[0]} /></span>
         <span className={s.folderBody}>
           <span className={s.folderKind}>Folder</span>
           <span className={s.folderTitle}>{reels.length === 1 ? 'Reel' : 'Reels'}</span>

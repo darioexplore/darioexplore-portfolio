@@ -91,6 +91,7 @@ export function publicView({ meta, items, claimed, comments, approvals }) {
     allowVideoDownload,
     cover: meta.cover && !items.some(i => i.id === meta.coverId && isVideo(i)) ? meta.cover : photos[0]?.preview || null,
     highlights: (meta.highlights || []).map(id => photos.find(p => p.id === id)?.preview).filter(Boolean),
+    reelThumbs: meta.reelThumbs || {},
     claimed,
     photos,
     videos,

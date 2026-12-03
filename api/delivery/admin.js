@@ -168,6 +168,16 @@ export default async function handler(req, res) {
         return res.json(item)
       }
 
+      case 'setReelThumb': {
+        const meta = await redis.get(K.gallery(token))
+        if (!meta || !b.reel) return res.status(404).json({ error: 'Not found' })
+        const old = meta.reelThumbs?.[b.reel]
+        const next = { ...meta, reelThumbs: { ...(meta.reelThumbs || {}), [String(b.reel).slice(0, 40)]: b.url } }
+        await redis.set(K.gallery(token), next)
+        if (old && old !== b.url) await deleteFiles([old])
+        return res.json(next)
+      }
+
       case 'setHighlights': {
         const meta = await redis.get(K.gallery(token))
         if (!meta) return res.status(404).json({ error: 'Not found' })
@@ -234,7 +244,7 @@ export default async function handler(req, res) {
       case 'deleteGallery': {
         const g = await loadGallery(token)
         if (g) {
-          const urls = g.items.flatMap(blobUrls)
+          const urls = [...g.items.flatMap(blobUrls), ...Object.values(g.meta.reelThumbs || {})]
           if (urls.length) await deleteFiles(urls)
         }
         await redis.del(K.gallery(token), K.items(token), K.claimed(token), K.comments(token), K.approvals(token), K.people(token))
