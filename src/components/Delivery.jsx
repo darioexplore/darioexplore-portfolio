@@ -47,33 +47,88 @@ export default function Delivery({ token }) {
 
 /* ─────────────────────── Photos + reels ─────────────────────── */
 
+// Navigation lives in the URL hash (#photos, #reels, #reel=<id>) so the phone's back button works.
+function useHashView() {
+  const read = () => decodeURIComponent(window.location.hash.slice(1))
+  const [view, setView] = useState(read)
+  useEffect(() => {
+    const on = () => setView(read())
+    window.addEventListener('hashchange', on)
+    return () => window.removeEventListener('hashchange', on)
+  }, [])
+  const go = v => {
+    window.location.hash = v ? encodeURIComponent(v).replace(/%3D/g, '=') : ''
+    if (!v) history.replaceState(null, '', window.location.pathname) // clean URL on home
+    setView(v)
+    document.getElementById('gallery')?.scrollIntoView({ behavior: 'smooth' })
+  }
+  return [view, go]
+}
+
 function Sections({ token, data, setData }) {
   const photos = data.photos ?? (data.type === 'photos' ? data.items : [])
   const reels = reelsOf(data.videos ?? (data.type === 'video' ? data.items : []))
-  const sections = [
-    ...(photos.length ? [{ id: 'photos', label: `Photos · ${photos.length}` }] : []),
-    ...reels.map(r => ({ id: r.id, reel: r, label: r.name, done: approvalState(data.approvals?.[r.latest.id], data.approvers).final })),
-  ]
-  const [tab, setTab] = useState(null)
-  const current = sections.find(x => x.id === tab) || sections[0]
-  if (!current) return <p className={s.center}>Your files will appear here soon.</p>
+  const [view, go] = useHashView()
+  const isDone = r => approvalState(data.approvals?.[r.latest.id], data.approvers).final
+  const both = photos.length > 0 && reels.length > 0
 
+  if (!photos.length && !reels.length) return <p className={s.center}>Your files will appear here soon.</p>
+
+  const reelId = view.startsWith('reel=') ? view.slice(5) : null
+  const reel = reels.find(r => r.id === reelId) || (reels.length === 1 && view === 'reels' ? reels[0] : null)
+
+  const photoGallery = <PhotoGallery token={token} data={{ ...data, items: photos }} setData={setData} />
+  const review = r => <VideoReview key={r.id} token={token} data={{ ...data, items: r.versions }} setData={setData} />
+  const reelList = (
+    <div className={s.folderGrid}>
+      {reels.map(r => (
+        <button key={r.id} className={s.folder} onClick={() => go(`reel=${r.id}`)}>
+          <span className={s.folderThumb}><video src={`${r.latest.url}#t=1`} preload="metadata" muted playsInline /></span>
+          <span className={s.folderBody}>
+            <span className={s.folderKind}>{isDone(r) ? '✓ Approved' : 'Reel'}</span>
+            <span className={s.folderTitle}>{r.name}</span>
+            <span className={s.muted}>{r.versions.length > 1 ? `V${r.latest.version ?? r.versions.length} · latest` : '1 version'}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  )
+  const back = (label, to) => <button className={s.backLink} onClick={() => go(to)}>← {label}</button>
+
+  // Only one kind of content → show it directly.
+  if (!both) {
+    if (photos.length) return photoGallery
+    if (reels.length === 1) return review(reels[0])
+    return reel ? <>{back('All reels', '')}{review(reel)}</> : reelList
+  }
+
+  // Photos + reels → folders.
+  if (view === 'photos') return <>{back('All files', '')}{photoGallery}</>
+  if (reel) return <>{back(reels.length > 1 ? 'All reels' : 'All files', reels.length > 1 ? 'reels' : '')}{review(reel)}</>
+  if (view === 'reels') return <>{back('All files', '')}{reelList}</>
+
+  const approved = reels.filter(isDone).length
   return (
-    <>
-      {sections.length > 1 && (
-        <nav className={s.sectionTabs} aria-label="Deliverables">
-          {sections.map(x => (
-            <button key={x.id} className={`${s.sectionTab} ${x === current ? s.sectionTabOn : ''}`} onClick={() => setTab(x.id)} aria-current={x === current}>
-              {x.reel && <span className={s.sectionKind}>{x.done ? '✓ Reel' : 'Reel'}</span>}
-              {x.label}
-            </button>
-          ))}
-        </nav>
-      )}
-      {current.id === 'photos'
-        ? <PhotoGallery token={token} data={{ ...data, items: photos }} setData={setData} />
-        : <VideoReview key={current.id} token={token} data={{ ...data, items: current.reel.versions }} setData={setData} />}
-    </>
+    <div className={s.folderGrid}>
+      <button className={s.folder} onClick={() => go('photos')}>
+        <span className={`${s.folderThumb} ${s.mosaic}`}>
+          {photos.slice(0, 4).map(p => <img key={p.id} src={p.preview} alt="" loading="lazy" />)}
+        </span>
+        <span className={s.folderBody}>
+          <span className={s.folderKind}>Folder</span>
+          <span className={s.folderTitle}>Photos</span>
+          <span className={s.muted}>{photos.length} photo{photos.length !== 1 ? 's' : ''}{data.allowDownload === false ? ' · view only' : ''}</span>
+        </span>
+      </button>
+      <button className={s.folder} onClick={() => go(reels.length === 1 ? `reel=${reels[0].id}` : 'reels')}>
+        <span className={s.folderThumb}><video src={`${reels[0].latest.url}#t=1`} preload="metadata" muted playsInline /></span>
+        <span className={s.folderBody}>
+          <span className={s.folderKind}>Folder</span>
+          <span className={s.folderTitle}>{reels.length === 1 ? 'Reel' : 'Reels'}</span>
+          <span className={s.muted}>{reels.length} reel{reels.length !== 1 ? 's' : ''}{approved ? ` · ${approved} approved` : ''}</span>
+        </span>
+      </button>
+    </div>
   )
 }
 
