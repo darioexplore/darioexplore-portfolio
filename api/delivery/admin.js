@@ -6,7 +6,7 @@ const approverList = v => (Array.isArray(v) ? v : String(v || '').split(','))
   .map(n => String(n).trim().slice(0, 60)).filter(Boolean).slice(0, 10)
 const parse = v => (typeof v === 'string' ? JSON.parse(v) : v)
 const coverOf = item => item.preview || item.url || null
-const blobUrls = item => [item.preview, item.original, item.url].filter(Boolean)
+const blobUrls = item => [item.preview, item.original, item.url, item.master].filter(Boolean)
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
@@ -79,6 +79,8 @@ export default async function handler(req, res) {
           limit: Math.max(0, parseInt(b.limit, 10) || 0), // 0 = unlimited
           approvers: approverList(b.approvers),
           allowDownload: b.allowDownload !== false,
+          allowVideoDownload: b.allowVideoDownload === true,
+          sections: { photos: b.photos !== false, videos: b.videos !== false },
           createdAt: Date.now(),
         }
         await redis.set(K.gallery(meta.token), meta)
@@ -95,6 +97,10 @@ export default async function handler(req, res) {
         if (b.email !== undefined) meta.email = String(b.email).trim().slice(0, 200)
         if (b.approvers !== undefined) meta.approvers = approverList(b.approvers)
         if (b.allowDownload !== undefined) meta.allowDownload = !!b.allowDownload
+        if (b.allowVideoDownload !== undefined) meta.allowVideoDownload = !!b.allowVideoDownload
+        if (b.photos !== undefined || b.videos !== undefined) {
+          meta.sections = { photos: b.photos ?? meta.sections?.photos ?? true, videos: b.videos ?? meta.sections?.videos ?? true }
+        }
         if (b.phone !== undefined) meta.phone = String(b.phone).replace(/[^\d+]/g, '').slice(0, 20)
         await redis.set(K.gallery(token), meta)
         return res.json(meta)
@@ -114,7 +120,7 @@ export default async function handler(req, res) {
           name: String(i.name || 'file').slice(0, 200),
           createdAt: Date.now(),
           ...(version ? { version, reel } : {}),
-          ...(i.url ? { url: i.url } : {}),
+          ...(i.url ? { url: i.url, ...(i.master ? { master: i.master } : {}) } : {}),
           ...(i.original ? { original: i.original, download: i.download || i.original, preview: i.preview, w: i.w, h: i.h } : {}),
         }
         await redis.hset(K.items(token), { [item.id]: JSON.stringify(item) })
@@ -145,7 +151,7 @@ export default async function handler(req, res) {
 
       case 'signUpload': {
         if (!(await redis.exists(K.gallery(token)))) return res.status(404).json({ error: 'Not found' })
-        if (!['orig', 'prev', 'video'].includes(b.kind)) return res.status(400).json({ error: 'Bad kind' })
+        if (!['orig', 'prev', 'video', 'master'].includes(b.kind)) return res.status(400).json({ error: 'Bad kind' })
         return res.json(signUpload(token, b.kind, b.name))
       }
 
@@ -153,9 +159,10 @@ export default async function handler(req, res) {
         const raw = await redis.hget(K.items(token), b.id)
         if (!raw || !b.url) return res.status(404).json({ error: 'Not found' })
         const old = parse(raw)
-        const item = { ...old, url: b.url, name: String(b.name || old.name).slice(0, 200) }
+        const { master: _oldMaster, ...rest } = old
+        const item = { ...rest, url: b.url, name: String(b.name || old.name).slice(0, 200), ...(b.master ? { master: b.master } : {}) }
         await redis.hset(K.items(token), { [item.id]: JSON.stringify(item) })
-        await deleteFiles([old.url])
+        await deleteFiles([old.url, old.master].filter(u => u && u !== item.url && u !== item.master))
         const meta = await redis.get(K.gallery(token))
         if (meta?.coverId === item.id) await redis.set(K.gallery(token), { ...meta, cover: item.url })
         return res.json(item)

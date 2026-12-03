@@ -426,6 +426,7 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
           </>}
           <button className={s.ctl} onClick={() => setMuted(m => !m)} aria-label={muted ? 'Unmute' : 'Mute'}>{muted ? '🔇' : '🔊'}</button>
           <button className={s.ctl} onClick={() => wrapRef.current?.requestFullscreen?.()} aria-label="Fullscreen">⛶</button>
+          {video.download && <a className={`${s.ctl} ${s.ctlDownload}`} href={video.download} download={video.name} title="Download this version (original quality)">↓ Download</a>}
         </div>
 
         <form className={s.commentForm} onSubmit={submit}>

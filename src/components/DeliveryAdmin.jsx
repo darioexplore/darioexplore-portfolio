@@ -116,7 +116,8 @@ export default function DeliveryAdmin() {
                     g.photoCount ? `${g.photoCount} photo${g.photoCount !== 1 ? 's' : ''}` : null,
                     g.reelCount ? `${g.reelCount} reel${g.reelCount !== 1 ? 's' : ''}` : null,
                   ].filter(Boolean).join(' · ') || 'Empty'}
-                  {g.photoCount > 0 && (g.allowDownload === false ? ' · view only' : ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`)}
+                  {g.photoCount > 0 && (g.allowDownload === false ? ' · photos view only' : ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`)}
+                  {g.reelCount > 0 && (g.allowVideoDownload ? ' · videos downloadable' : ' · videos view only')}
                   {g.commentCount > 0 && ` · ${g.commentCount} comment${g.commentCount !== 1 ? 's' : ''}`}
                   {g.approval?.final && <span className={s.okText}> · ✓ {g.approval.reels > 1 ? 'All reels approved' : `V${g.approval.version} approved`}</span>}
                   {g.approval && !g.approval.final && g.approval.count > 0 && <span className={s.okText}> · {g.approval.reels > 1 ? `${g.approval.approvedReels}/${g.approval.reels} reels approved` : `${g.approval.count} approval${g.approval.count > 1 ? 's' : ''}`}{g.approval.waiting.length ? `, waiting for ${g.approval.waiting.join(', ')}` : ''}</span>}
@@ -149,16 +150,15 @@ function CreateForm({ onCreated }) {
   const [client, setClient] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
-  const [approvers, setApprovers] = useState('')
-  const [limit, setLimit] = useState(0)
-  const [allowDownload, setAllowDownload] = useState(true)
+  const [settings, setSettings] = useState(() => settingsFrom(null))
   const [err, setErr] = useState('')
 
   async function submit(e) {
     e.preventDefault()
+    if (!settings.photos && !settings.videos) return
     try {
-      const g = await api('POST', { action: 'create', title, client, email, phone, approvers, limit, allowDownload })
-      setTitle(''); setClient(''); setEmail(''); setPhone(''); setApprovers('')
+      const g = await api('POST', { action: 'create', title, client, email, phone, ...settingsPayload(settings) })
+      setTitle(''); setClient(''); setEmail(''); setPhone(''); setSettings(settingsFrom(null))
       onCreated(g)
     } catch (e) { setErr(e.message) }
   }
@@ -166,27 +166,16 @@ function CreateForm({ onCreated }) {
   return (
     <form className={s.createForm} onSubmit={submit}>
       <div className={s.eyebrow}>New project</div>
-      <p className={s.muted} style={{ margin: 0 }}>Add photos, reels, or both, after creating it.</p>
       <input className={s.input} placeholder="Title (e.g. Kimpton Hong Kong)" value={title} onChange={e => setTitle(e.target.value)} required aria-label="Title" />
       <input className={s.input} placeholder="Client name" value={client} onChange={e => setClient(e.target.value)} aria-label="Client name" />
       <div className={s.formRow} style={{ justifyContent: 'stretch' }}>
         <input className={s.input} type="email" placeholder="Client email (for notifications)" value={email} onChange={e => setEmail(e.target.value)} aria-label="Client email" />
         <input className={s.input} type="tel" placeholder="WhatsApp number, e.g. +62…" value={phone} onChange={e => setPhone(e.target.value)} aria-label="Client WhatsApp number" />
       </div>
-      <div className={s.formRow} style={{ justifyContent: 'stretch', alignItems: 'flex-end' }}>
-        <label className={s.fieldLabel} style={{ flex: 1 }}>
-          Photo download limit (0 = unlimited)
-          <input className={s.input} type="number" min="0" value={limit} onChange={e => setLimit(e.target.value)} disabled={!allowDownload} />
-        </label>
-        <label className={s.fieldLabel} style={{ flex: 2 }}>
-          Who must approve reels? (optional, comma-separated)
-          <input className={s.input} value={approvers} onChange={e => setApprovers(e.target.value)} placeholder="Empty: any one approval counts" />
-        </label>
-      </div>
-      <AccessToggle value={allowDownload} onChange={setAllowDownload} />
+      <ContentSettings value={settings} onChange={setSettings} />
       <div className={s.formRow}>
         {err && <span className={s.err}>{err}</span>}
-        <button className={s.cta}>Create →</button>
+        <button className={s.cta} disabled={!settings.photos && !settings.videos}>Create →</button>
       </div>
     </form>
   )
@@ -197,8 +186,9 @@ function GalleryEditor({ token, onBack }) {
   const [uploads, setUploads] = useState([]) // {name, pct, error}
   const [notify, setNotify] = useState(null) // { reelName, version } or {} for a general update
   const [err, setErr] = useState('')
+  const [settings, setSettings] = useState(null)
 
-  const load = useCallback(() => api('GET', null, `?token=${token}`).then(d => { setG(d); return d }).catch(e => setErr(e.message)), [token])
+  const load = useCallback(() => api('GET', null, `?token=${token}`).then(d => { setG(d); setSettings(settingsFrom(d.meta)); return d }).catch(e => setErr(e.message)), [token])
   useEffect(() => { load() }, [load])
 
   if (!g) return <div className={s.page}><p className={s.center}>{err || 'Loading…'}</p></div>
@@ -225,11 +215,21 @@ function GalleryEditor({ token, onBack }) {
     await api('POST', { action: 'addItem', token, item: { name: file.name, original: origSig.url, download: `${origSig.url}?download=1`, preview: prevSig.url, w, h } })
   }
 
+  // When clients may download videos and the review copy was converted, also store the
+  // untouched original so downloads are full quality.
+  async function uploadMaster(file, converted) {
+    if (!meta.allowVideoDownload || !converted) return undefined
+    const sig = await sign('master', file.name)
+    await uploadFile(sig, file, p => setUp(file.name, { pct: Math.round(p * 60), note: null }))
+    return sig.url
+  }
+
   async function uploadVideo(file, reel) {
-    const { blob, name } = await prepareForUpload(file)
+    const { blob, name, converted } = await prepareForUpload(file)
+    const master = await uploadMaster(file, converted)
     const sig = await sign('video', name)
-    await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round(p * 100), note: null }))
-    return api('POST', { action: 'addItem', token, item: { name, url: sig.url, reel } })
+    await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round((master ? 60 : 0) + p * (master ? 40 : 100)), note: null }))
+    return api('POST', { action: 'addItem', token, item: { name, url: sig.url, reel, master } })
   }
 
   // kind: 'photos' | 'reels' (each file = new reel) | 'version' (reel given)
@@ -257,10 +257,11 @@ function GalleryEditor({ token, onBack }) {
   async function replaceVideo(item, file) {
     setUploads(u => [...u, { name: file.name, pct: 0 }])
     try {
-      const { blob, name } = await prepareForUpload(file)
+      const { blob, name, converted } = await prepareForUpload(file)
+      const master = await uploadMaster(file, converted)
       const sig = await sign('video', name)
-      await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round(p * 100), note: null }))
-      await api('POST', { action: 'replaceItem', token, id: item.id, url: sig.url, name })
+      await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round((master ? 60 : 0) + p * (master ? 40 : 100)), note: null }))
+      await api('POST', { action: 'replaceItem', token, id: item.id, url: sig.url, name, master })
       setUp(file.name, { pct: 100, done: true })
       load()
     } catch (e) {
@@ -276,7 +277,8 @@ function GalleryEditor({ token, onBack }) {
   async function saveMeta(e) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
-    await act({ action: 'update', title: f.get('title'), client: f.get('client'), email: f.get('email'), phone: f.get('phone'), approvers: f.get('approvers'), limit: f.get('limit') ?? 0, allowDownload: f.get('allowDownload') !== 'no' })
+    if (!settings.photos && !settings.videos) return
+    await act({ action: 'update', title: f.get('title'), client: f.get('client'), email: f.get('email'), phone: f.get('phone'), ...settingsPayload(settings) })
   }
 
   const filePicker = (label, { accept, multiple, onPick, big }) => (
@@ -300,28 +302,17 @@ function GalleryEditor({ token, onBack }) {
       {notify && <NotifyPanel meta={meta} token={token} {...notify} hasPhotos={photos.length > 0} reelCount={reels.length} people={g.people || []} onClose={() => setNotify(null)} />}
 
       <form className={s.createForm} onSubmit={saveMeta} key={[meta.title, meta.client, meta.limit, meta.email, meta.phone, (meta.approvers || []).join()].join('|')}>
-        <div className={s.eyebrow}>Project · {linkFor(token)}</div>
+        <div className={s.eyebrow}>Project settings · {linkFor(token)}</div>
         <input className={s.input} name="title" defaultValue={meta.title} aria-label="Title" />
         <input className={s.input} name="client" defaultValue={meta.client} placeholder="Client name" aria-label="Client name" />
         <div className={s.formRow} style={{ justifyContent: 'stretch' }}>
           <input className={s.input} name="email" type="email" defaultValue={meta.email} placeholder="Client email" aria-label="Client email" />
           <input className={s.input} name="phone" type="tel" defaultValue={meta.phone} placeholder="WhatsApp, e.g. +62…" aria-label="Client WhatsApp number" />
         </div>
-        <div className={s.formRow} style={{ justifyContent: 'stretch', alignItems: 'flex-end' }}>
-          <input type="hidden" name="allowDownload" value={meta.allowDownload === false ? 'no' : 'yes'} />
-          <label className={s.fieldLabel} style={{ flex: 1 }}>
-            Photo download limit (0 = unlimited) · {claimed.length} used
-            <input className={s.input} name="limit" type="number" min="0" defaultValue={meta.limit} />
-          </label>
-          <label className={s.fieldLabel} style={{ flex: 2 }}>
-            Who must approve reels? (comma-separated · empty = any one approval)
-            <input className={s.input} name="approvers" defaultValue={(meta.approvers || []).join(', ')} placeholder="e.g. Mark Chen, Sara Lim" />
-          </label>
-        </div>
-        <AccessToggle value={meta.allowDownload !== false} onChange={v => act({ action: 'update', allowDownload: v })} />
+        {settings && <ContentSettings value={settings} onChange={setSettings} claimedCount={claimed.length} />}
         <div className={s.formRow}>
           {err && <span className={s.err}>{err}</span>}
-          <button className={s.cta}>Save</button>
+          <button className={s.cta}>Save settings</button>
         </div>
       </form>
 
@@ -340,15 +331,18 @@ function GalleryEditor({ token, onBack }) {
       )}
 
       {/* ── Photos ── */}
+      {(meta.sections?.photos !== false || photos.length > 0) && <>
       <section className={s.adminList}>
-        <h2 className={s.sectionHead}>Photos <span className={s.muted}>{photos.length}</span></h2>
+        <h2 className={s.sectionHead}>Photos <span className={s.muted}>{photos.length} · {meta.allowDownload === false ? 'view only' : `view + download${meta.limit ? ` (max ${meta.limit})` : ''}`}</span></h2>
         {filePicker('+ Upload photos (JPEG / PNG)', { accept: 'image/jpeg,image/png,image/webp', multiple: true, big: true, onPick: f => upload(f, 'photos') })}
       </section>
       {photos.length > 0 && <PhotoManager token={token} meta={meta} items={photos} claimedSet={claimedSet} act={act} />}
+      </>}
 
       {/* ── Reels ── */}
+      {(meta.sections?.videos !== false || reels.length > 0) && (
       <section className={s.adminList}>
-        <h2 className={s.sectionHead}>Reels <span className={s.muted}>{reels.length}</span></h2>
+        <h2 className={s.sectionHead}>Videos / reels <span className={s.muted}>{reels.length} · {meta.allowVideoDownload ? 'view + download' : 'view + comment only'}</span></h2>
         {filePicker('+ Upload new reel(s) · each file becomes its own reel', { accept: 'video/*', multiple: true, big: true, onPick: f => upload(f, 'reels') })}
         {reels.map(r => (
           <ReelAdmin
@@ -364,6 +358,7 @@ function GalleryEditor({ token, onBack }) {
           />
         ))}
       </section>
+      )}
 
       {(g.people || []).length > 0 && (
         <section className={s.adminList}>
@@ -551,14 +546,75 @@ function NotifyPanel({ meta, token, reelName, version, hasPhotos, reelCount, peo
   )
 }
 
-function AccessToggle({ value, onChange }) {
+const settingsFrom = meta => ({
+  photos: meta?.sections?.photos ?? true,
+  videos: meta?.sections?.videos ?? true,
+  allowDownload: meta?.allowDownload !== false,
+  allowVideoDownload: meta?.allowVideoDownload === true,
+  limit: meta?.limit ?? 0,
+  approvers: (meta?.approvers || []).join(', '),
+})
+
+function Choice({ value, onChange, options, label }) {
   return (
-    <div className={s.fieldLabel}>
-      Client access to photos
-      <div className={s.segment} role="radiogroup" aria-label="Client access to photos">
-        <button type="button" role="radio" aria-checked={value} className={value ? s.cta : s.ghost} onClick={() => onChange(true)}>View + download</button>
-        <button type="button" role="radio" aria-checked={!value} className={!value ? s.cta : s.ghost} onClick={() => onChange(false)}>View only</button>
-      </div>
+    <div className={s.segment} role="radiogroup" aria-label={label}>
+      {options.map(([v, text]) => (
+        <button key={String(v)} type="button" role="radio" aria-checked={value === v} className={value === v ? s.cta : s.ghost} onClick={() => onChange(v)}>{text}</button>
+      ))}
     </div>
   )
 }
+
+// What the project contains, and what the client may do with each kind of file.
+function ContentSettings({ value: v, onChange, claimedCount }) {
+  const set = patch => onChange({ ...v, ...patch })
+  const access = [[true, 'View + download'], [false, 'View only']]
+  return (
+    <div className={s.contentSettings}>
+      <div className={s.fieldLabel}>What's in this project?</div>
+
+      <div className={`${s.kindBox} ${v.photos ? '' : s.kindOff}`}>
+        <label className={s.kindHead}>
+          <input type="checkbox" checked={v.photos} onChange={e => set({ photos: e.target.checked })} /> Photos
+        </label>
+        {v.photos && <>
+          <div className={s.kindRow}>
+            <span className={s.kindLabel}>Client can</span>
+            <Choice label="Photo access" value={v.allowDownload} onChange={x => set({ allowDownload: x })} options={access} />
+          </div>
+          {v.allowDownload && (
+            <label className={s.kindRow}>
+              <span className={s.kindLabel}>Max photos to download{claimedCount ? ` · ${claimedCount} used` : ''}</span>
+              <input className={s.input} style={{ maxWidth: 140 }} type="number" min="0" value={v.limit} onChange={e => set({ limit: e.target.value })} aria-label="Photo download limit, 0 for unlimited" />
+              <span className={s.muted}>0 = all photos</span>
+            </label>
+          )}
+        </>}
+      </div>
+
+      <div className={`${s.kindBox} ${v.videos ? '' : s.kindOff}`}>
+        <label className={s.kindHead}>
+          <input type="checkbox" checked={v.videos} onChange={e => set({ videos: e.target.checked })} /> Videos / reels
+        </label>
+        {v.videos && <>
+          <div className={s.kindRow}>
+            <span className={s.kindLabel}>Client can</span>
+            <Choice label="Video access" value={v.allowVideoDownload} onChange={x => set({ allowVideoDownload: x })} options={[[false, 'View + comment only'], [true, 'View + download']]} />
+          </div>
+          {v.allowVideoDownload && <p className={s.muted} style={{ margin: 0 }}>Clients download the original file you upload (full quality).</p>}
+          <label className={s.kindRow}>
+            <span className={s.kindLabel}>Who must approve?</span>
+            <input className={s.input} value={v.approvers} onChange={e => set({ approvers: e.target.value })} placeholder="Optional, e.g. Mark Chen, Sara Lim · empty = any one approval" aria-label="Required approvers" />
+          </label>
+        </>}
+      </div>
+      {!v.photos && !v.videos && <span className={s.err}>Choose at least photos or videos.</span>}
+    </div>
+  )
+}
+
+const settingsPayload = v => ({
+  photos: v.photos, videos: v.videos,
+  allowDownload: v.allowDownload, allowVideoDownload: v.allowVideoDownload,
+  limit: v.allowDownload ? v.limit : 0, approvers: v.approvers,
+})

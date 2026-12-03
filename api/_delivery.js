@@ -77,13 +77,18 @@ export function publicView({ meta, items, claimed, comments, approvals }) {
     id: i.id, name: i.name, preview: i.preview, w: i.w, h: i.h,
     ...(claimedSet.has(i.id) ? { download: i.download } : {}),
   }))
-  const videos = items.filter(isVideo).map(i => ({ id: i.id, name: i.name, url: i.url, reel: reelOf(i), version: i.version, createdAt: i.createdAt }))
+  const allowVideoDownload = meta.allowVideoDownload === true // videos are view-only unless enabled
+  const videos = items.filter(isVideo).map(i => ({
+    id: i.id, name: i.name, url: i.url, reel: reelOf(i), version: i.version, createdAt: i.createdAt,
+    ...(allowVideoDownload ? { download: `${i.master || i.url}?download=1` } : {}),
+  }))
   return {
     type: meta.type,
     title: meta.title,
     client: meta.client,
     limit: meta.limit,
     allowDownload,
+    allowVideoDownload,
     cover: meta.cover && !items.some(i => i.id === meta.coverId && isVideo(i)) ? meta.cover : photos[0]?.preview || null,
     claimed,
     photos,

@@ -372,3 +372,15 @@
 .mosaic { grid-template-rows: repeat(2, minmax(0, 1fr)); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mosaic img { min-height: 0; min-width: 0; }
 .mosaic img:nth-child(2):last-child { grid-row: 1 / -1; }
+
+/* ── Project content settings ── */
+.contentSettings { display: flex; flex-direction: column; gap: 10px; }
+.kindBox { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--rule-strong); }
+.kindOff { opacity: .6; }
+.kindHead { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-size: 15px; text-transform: uppercase; cursor: pointer; }
+.kindHead input { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; }
+.kindRow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.kindLabel { min-width: 150px; font-size: 10px; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.kindRow .input { flex: 1 1 220px; }
+.ctlDownload { display: inline-flex; align-items: center; text-decoration: none; background: var(--fg); color: var(--warm-white); border-color: var(--fg); }
+.ctlDownload:hover { background: var(--accent); border-color: var(--accent); color: var(--warm-white); }
