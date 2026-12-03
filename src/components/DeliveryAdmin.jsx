@@ -117,7 +117,7 @@ export default function DeliveryAdmin() {
                     g.reelCount ? `${g.reelCount} reel${g.reelCount !== 1 ? 's' : ''}` : null,
                     g.docCount ? `${g.docCount} doc${g.docCount !== 1 ? 's' : ''}` : null,
                   ].filter(Boolean).join(' · ') || 'Empty'}
-                  {g.photoCount > 0 && (g.allowDownload === false ? ' · photos view only' : ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`)}
+                  {g.photoCount > 0 && (g.allowDownload === false ? ' · photos view only' : g.limit ? ` · ${g.claimedCount}/${g.limit} downloaded` : <span className={s.warnText}> · all photos downloadable</span>)}
                   {g.reelCount > 0 && (g.allowVideoDownload ? ' · videos downloadable' : ' · videos view only')}
                   {g.commentCount > 0 && ` · ${g.commentCount} comment${g.commentCount !== 1 ? 's' : ''}`}
                   {g.unpaidCount > 0 && <span className={s.unpaidText}> · {g.unpaidCount} unpaid invoice{g.unpaidCount > 1 ? 's' : ''}</span>}
@@ -330,7 +330,7 @@ function GalleryEditor({ token, onBack }) {
       {/* ── Photos ── */}
       {(meta.sections?.photos !== false || photos.length > 0) && <>
       <section className={s.adminList}>
-        <h2 className={s.sectionHead}>Photos <span className={s.muted}>{photos.length} · {meta.allowDownload === false ? 'view only' : `view + download${meta.limit ? ` (max ${meta.limit})` : ''}`}</span></h2>
+        <h2 className={s.sectionHead}>Photos <span className={s.muted}>{photos.length} · {meta.allowDownload === false ? 'view only' : meta.limit ? `client selects up to ${meta.limit} to download` : <span className={s.warnText}>client can download ALL photos</span>}</span></h2>
         {filePicker('+ Upload photos (JPEG / PNG)', { accept: 'image/jpeg,image/png,image/webp', multiple: true, big: true, onPick: f => upload(f, 'photos') })}
       </section>
       {photos.length > 0 && <PhotoManager token={token} meta={meta} items={photos} claimedSet={claimedSet} act={act} />}
@@ -595,7 +595,8 @@ const settingsFrom = meta => ({
   videos: meta?.sections?.videos ?? true,
   allowDownload: meta?.allowDownload !== false,
   allowVideoDownload: meta?.allowVideoDownload === true,
-  limit: meta?.limit ?? 0,
+  limited: meta ? (meta.limit ?? 0) > 0 : true, // new projects: client selects a set number
+  limit: meta?.limit > 0 ? meta.limit : 10,
   approvers: (meta?.approvers || []).join(', '),
 })
 
@@ -627,11 +628,13 @@ function ContentSettings({ value: v, onChange, claimedCount }) {
             <Choice label="Photo access" value={v.allowDownload} onChange={x => set({ allowDownload: x })} options={access} />
           </div>
           {v.allowDownload && (
-            <label className={s.kindRow}>
-              <span className={s.kindLabel}>Max photos to download{claimedCount ? ` · ${claimedCount} used` : ''}</span>
-              <input className={s.input} style={{ maxWidth: 140 }} type="number" min="0" value={v.limit} onChange={e => set({ limit: e.target.value })} aria-label="Photo download limit, 0 for unlimited" />
-              <span className={s.muted}>0 = all photos</span>
-            </label>
+            <div className={s.kindRow}>
+              <span className={s.kindLabel}>How many?{claimedCount ? ` · ${claimedCount} downloaded so far` : ''}</span>
+              <Choice label="How many photos the client can download" value={v.limited} onChange={x => set({ limited: x })} options={[[true, 'Client selects up to…'], [false, 'All photos']]} />
+              {v.limited
+                ? <input className={s.input} style={{ maxWidth: 110 }} type="number" min="1" value={v.limit} onChange={e => set({ limit: e.target.value })} aria-label="Number of photos the client can select and download" />
+                : <span className={s.warnText}>Client can download every photo, without selecting.</span>}
+            </div>
           )}
         </>}
       </div>
@@ -660,7 +663,7 @@ function ContentSettings({ value: v, onChange, claimedCount }) {
 const settingsPayload = v => ({
   photos: v.photos, videos: v.videos,
   allowDownload: v.allowDownload, allowVideoDownload: v.allowVideoDownload,
-  limit: v.allowDownload ? v.limit : 0, approvers: v.approvers,
+  limit: v.allowDownload && v.limited ? Math.max(1, parseInt(v.limit, 10) || 1) : 0, approvers: v.approvers,
 })
 
 // Always-visible upload progress (bottom-right), so it's clear something is happening

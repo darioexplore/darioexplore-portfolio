@@ -457,3 +457,4 @@
 .paidOn { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .12em; }
 .paidOn .input { width: auto; padding: 7px 8px; font-size: 12px; text-transform: none; }
 .rowTitle:has(.inlineEdit) { overflow: visible; white-space: normal; flex-basis: 100%; }
+.warnText { color: var(--accent); }
