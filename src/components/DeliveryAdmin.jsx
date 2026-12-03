@@ -203,10 +203,10 @@ function GalleryEditor({ token, onBack }) {
   const setUp = (name, patch) => setUploads(u => u.map(x => (x.name === name ? { ...x, ...patch } : x)))
   const sign = (kind, name) => api('POST', { action: 'signUpload', token, kind, name })
 
-  // Heavy camera files → light 1080p review copy (shows conversion progress in the upload list).
+  // Original file, untouched (only the lossless fast-start reorder + frame-rate read).
   const prepareForUpload = file => {
     setUp(file.name, { pct: 0, note: 'Preparing…' })
-    return import('../utils/reviewCopy').then(({ prepareVideo }) => prepareVideo(file, p => setUp(file.name, { pct: 0, note: `Converting for smooth playback ${Math.round(p * 100)}%` })))
+    return import('../utils/reviewCopy').then(({ prepareVideo }) => prepareVideo(file))
   }
 
   async function uploadPhoto(file) {
@@ -645,7 +645,7 @@ function ContentSettings({ value: v, onChange, claimedCount }) {
             <span className={s.kindLabel}>Client can</span>
             <Choice label="Video access" value={v.allowVideoDownload} onChange={x => set({ allowVideoDownload: x })} options={[[false, 'View + comment only'], [true, 'View + download']]} />
           </div>
-          {v.allowVideoDownload && <p className={s.muted} style={{ margin: 0 }}>Clients download the original file you upload (full quality).</p>}
+          {v.allowVideoDownload && <p className={s.muted} style={{ margin: 0 }}>Clients download exactly the file you upload.</p>}
           <label className={s.kindRow}>
             <span className={s.kindLabel}>Who must approve?</span>
             <input className={s.input} value={v.approvers} onChange={e => set({ approvers: e.target.value })} placeholder="Optional, e.g. Mark Chen, Sara Lim · empty = any one approval" aria-label="Required approvers" />
