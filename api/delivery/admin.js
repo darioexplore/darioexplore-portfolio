@@ -120,7 +120,7 @@ export default async function handler(req, res) {
           name: String(i.name || 'file').slice(0, 200),
           createdAt: Date.now(),
           ...(version ? { version, reel } : {}),
-          ...(i.url ? { url: i.url, ...(i.master ? { master: i.master } : {}) } : {}),
+          ...(i.url ? { url: i.url, ...(i.master ? { master: i.master } : {}), ...(Number(i.fps) > 0 && Number(i.fps) <= 240 ? { fps: Number(i.fps) } : {}) } : {}),
           ...(i.original ? { original: i.original, download: i.download || i.original, preview: i.preview, w: i.w, h: i.h } : {}),
         }
         await redis.hset(K.items(token), { [item.id]: JSON.stringify(item) })
@@ -160,7 +160,7 @@ export default async function handler(req, res) {
         if (!raw || !b.url) return res.status(404).json({ error: 'Not found' })
         const old = parse(raw)
         const { master: _oldMaster, ...rest } = old
-        const item = { ...rest, url: b.url, name: String(b.name || old.name).slice(0, 200), ...(b.master ? { master: b.master } : {}) }
+        const item = { ...rest, url: b.url, name: String(b.name || old.name).slice(0, 200), ...(b.master ? { master: b.master } : {}), ...(Number(b.fps) > 0 && Number(b.fps) <= 240 ? { fps: Number(b.fps) } : {}) }
         await redis.hset(K.items(token), { [item.id]: JSON.stringify(item) })
         await deleteFiles([old.url, old.master].filter(u => u && u !== item.url && u !== item.master))
         const meta = await redis.get(K.gallery(token))

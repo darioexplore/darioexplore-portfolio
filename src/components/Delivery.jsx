@@ -82,7 +82,7 @@ function Sections({ token, data, setData }) {
   const reel = reels.find(r => r.id === reelId) || (reels.length === 1 && view === 'reels' ? reels[0] : null)
 
   const photoGallery = <PhotoGallery token={token} data={{ ...data, items: photos }} setData={setData} />
-  const review = r => <VideoReview key={r.id} token={token} data={{ ...data, items: r.versions }} setData={setData} />
+  const review = r => <VideoReview key={r.id} token={token} data={{ ...data, items: r.versions, poster: data.reelThumbs?.[r.id] }} setData={setData} />
   const reelList = (
     <div className={s.folderGrid}>
       {reels.map(r => (

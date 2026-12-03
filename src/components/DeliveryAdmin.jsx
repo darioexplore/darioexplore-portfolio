@@ -225,11 +225,11 @@ function GalleryEditor({ token, onBack }) {
   }
 
   async function uploadVideo(file, reel) {
-    const { blob, name, converted } = await prepareForUpload(file)
+    const { blob, name, converted, fps } = await prepareForUpload(file)
     const master = await uploadMaster(file, converted)
     const sig = await sign('video', name)
     await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round((master ? 60 : 0) + p * (master ? 40 : 100)), note: null }))
-    return api('POST', { action: 'addItem', token, item: { name, url: sig.url, reel, master } })
+    return api('POST', { action: 'addItem', token, item: { name, url: sig.url, reel, master, fps } })
   }
 
   // kind: 'photos' | 'reels' (each file = new reel) | 'version' (reel given)
@@ -257,11 +257,11 @@ function GalleryEditor({ token, onBack }) {
   async function replaceVideo(item, file) {
     setUploads(u => [...u, { name: file.name, pct: 0 }])
     try {
-      const { blob, name, converted } = await prepareForUpload(file)
+      const { blob, name, converted, fps } = await prepareForUpload(file)
       const master = await uploadMaster(file, converted)
       const sig = await sign('video', name)
       await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round((master ? 60 : 0) + p * (master ? 40 : 100)), note: null }))
-      await api('POST', { action: 'replaceItem', token, id: item.id, url: sig.url, name, master })
+      await api('POST', { action: 'replaceItem', token, id: item.id, url: sig.url, name, master, fps })
       setUp(file.name, { pct: 100, done: true })
       load()
     } catch (e) {
@@ -416,7 +416,7 @@ function ReelAdmin({ reel, token, g, setG, act, filePicker, onNewVersion, onRepl
             const meta = await api('POST', { action: 'setReelThumb', token, reel: reel.id, url: sig.url })
             setG(prev => ({ ...prev, meta }))
           }}
-          data={{ items: reel.versions, comments: g.comments, approvals: g.approvals, approvers: g.meta.approvers || [] }}
+          data={{ items: reel.versions, comments: g.comments, approvals: g.approvals, approvers: g.meta.approvers || [], poster: g.meta.reelThumbs?.[reel.id] }}
           setData={updater => setG(prev => ({ ...prev, ...updater({ items: reel.versions, comments: prev.comments, approvals: prev.approvals, approvers: prev.meta.approvers || [] }) }))}
           admin={c => (
             <div className={s.formRow} style={{ justifyContent: 'flex-start', marginTop: 8 }}>

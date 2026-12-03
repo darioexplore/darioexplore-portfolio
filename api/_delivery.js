@@ -79,7 +79,7 @@ export function publicView({ meta, items, claimed, comments, approvals }) {
   }))
   const allowVideoDownload = meta.allowVideoDownload === true // videos are view-only unless enabled
   const videos = items.filter(isVideo).map(i => ({
-    id: i.id, name: i.name, url: i.url, reel: reelOf(i), version: i.version, createdAt: i.createdAt,
+    id: i.id, name: i.name, url: i.url, reel: reelOf(i), version: i.version, createdAt: i.createdAt, fps: i.fps,
     ...(allowVideoDownload ? { download: `${i.master || i.url}?download=1` } : {}),
   }))
   return {

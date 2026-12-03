@@ -33,27 +33,6 @@ function drawStrokes(ctx, strokes, w, h) {
   }
 }
 
-// Detect frame rate from consecutive decoded frames; snap to a standard rate.
-function detectFps(video) {
-  return new Promise(resolve => {
-    if (!('requestVideoFrameCallback' in HTMLVideoElement.prototype)) return resolve(25)
-    const times = []
-    const wasMuted = video.muted
-    const done = fps => { video.pause(); video.muted = wasMuted; video.currentTime = 0; resolve(fps) }
-    const timeout = setTimeout(() => done(25), 2500)
-    const onFrame = (_, meta) => {
-      times.push(meta.mediaTime)
-      if (times.length < 8) return video.requestVideoFrameCallback(onFrame)
-      clearTimeout(timeout)
-      const deltas = times.slice(1).map((t, i) => t - times[i]).filter(d => d > 0).sort((a, b) => a - b)
-      const raw = 1 / deltas[Math.floor(deltas.length / 2)]
-      done(COMMON_FPS.reduce((a, b) => (Math.abs(b - raw) < Math.abs(a - raw) ? b : a)))
-    }
-    video.muted = true
-    video.requestVideoFrameCallback(onFrame)
-    video.play().catch(() => { clearTimeout(timeout); done(25) })
-  })
-}
 
 // ── component ────────────────────────────────────────────────
 const nameKey = n => String(n || '').trim().toLowerCase().replace(/\s+/g, ' ')
@@ -104,12 +83,12 @@ export default function VideoReview({ token, data, setData, admin, onReply, onCo
         </div>
       )}
       <Player key={video.id + video.url} token={token} video={video} comments={data.comments.filter(c => c.itemId === video.id)} setData={setData} admin={admin} onReply={onReply} onComment={onComment}
-        approvals={[].concat(data.approvals?.[video.id] || [])} approvers={data.approvers || []} onSetThumb={onSetThumb} label={vLabel(video, data.items.indexOf(video))} isLatest={video === latest} onUnapprove={onUnapprove} />
+        approvals={[].concat(data.approvals?.[video.id] || [])} approvers={data.approvers || []} onSetThumb={onSetThumb} poster={data.poster} label={vLabel(video, data.items.indexOf(video))} isLatest={video === latest} onUnapprove={onUnapprove} />
     </div>
   )
 }
 
-function Player({ token, video, comments: all, setData, admin, onReply, onComment, approvals, approvers, label, isLatest, onUnapprove, onSetThumb }) {
+function Player({ token, video, comments: all, setData, admin, onReply, onComment, approvals, approvers, label, isLatest, onUnapprove, onSetThumb, poster }) {
   const [thumbState, setThumbState] = useState('') // '' | 'saving' | 'saved' | error text
   const comments = all.filter(c => !c.parentId)
   const repliesOf = id => all.filter(c => c.parentId === id).sort((a, b) => a.createdAt - b.createdAt)
@@ -121,7 +100,8 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
   const cvRef = useRef(null)
   const drawingRef = useRef(null) // stroke in progress
   const [meta, setMeta] = useState(null) // {w, h, duration}
-  const [fps, setFps] = useState(25)
+  const [fps, setFps] = useState(video.fps || 25)
+  const fpsKnown = useRef(!!video.fps)
   const [t, setT] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [muted, setMuted] = useState(false)
@@ -187,6 +167,26 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
     if (v.paused) { setDrawMode(false); setActiveComment(null); v.play() } else v.pause()
   }, [])
 
+  // Older uploads have no stored fps: measure it from real playback, without extra downloads.
+  useEffect(() => {
+    const v = vRef.current
+    if (!playing || fpsKnown.current || !v || !('requestVideoFrameCallback' in v)) return
+    const times = []
+    let id
+    const onFrame = (_, m) => {
+      times.push(m.mediaTime)
+      if (times.length < 10) { id = v.requestVideoFrameCallback(onFrame); return }
+      const d = times.slice(1).map((t, i) => t - times[i]).filter(x => x > 0).sort((a, b) => a - b)
+      if (d.length) {
+        const raw = 1 / d[Math.floor(d.length / 2)]
+        setFps([23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60].reduce((a, b) => (Math.abs(b - raw) < Math.abs(a - raw) ? b : a)))
+        fpsKnown.current = true
+      }
+    }
+    id = v.requestVideoFrameCallback(onFrame)
+    return () => v.cancelVideoFrameCallback?.(id)
+  }, [playing])
+
   // Smooth timecode while playing
   useEffect(() => {
     if (!playing) return
@@ -212,7 +212,6 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
     const v = e.currentTarget
     setLoadError(false)
     setMeta({ w: v.videoWidth, h: v.videoHeight, duration: v.duration })
-    setFps(await detectFps(v))
     setT(0)
   }
 
@@ -365,6 +364,7 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
             preload="auto"
             muted={muted}
             crossOrigin="anonymous"
+            poster={poster}
             onLoadedMetadata={onLoaded}
             onPlay={() => setPlaying(true)}
             onPause={() => { setPlaying(false); setT(vRef.current.currentTime) }}
