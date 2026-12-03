@@ -20,11 +20,12 @@ export default async function handler(req, res) {
       }
       const tokens = (await redis.smembers(K.index)) || []
       const list = await Promise.all(tokens.map(async token => {
-        const [meta, count, claimed, comments] = await Promise.all([
+        const [meta, count, claimed, comments, docCount] = await Promise.all([
           redis.get(K.gallery(token)),
           redis.hlen(K.items(token)),
           redis.scard(K.claimed(token)),
           redis.hlen(K.comments(token)),
+          redis.hlen(K.docs(token)),
         ])
         let approval = null, photoCount = count, reelCount = 0
         if (meta && count > 0) {
@@ -57,7 +58,7 @@ export default async function handler(req, res) {
           const item = fields?.[1] && parse(fields[1])
           cover = item ? coverOf(item) : null
         }
-        return { ...meta, cover, count, photoCount, reelCount, claimedCount: claimed, commentCount: comments, approval }
+        return { ...meta, cover, count, photoCount, reelCount, docCount, claimedCount: claimed, commentCount: comments, approval }
       }))
       return res.json(list.filter(Boolean).sort((a, b) => b.createdAt - a.createdAt))
     }
@@ -151,7 +152,7 @@ export default async function handler(req, res) {
 
       case 'signUpload': {
         if (!(await redis.exists(K.gallery(token)))) return res.status(404).json({ error: 'Not found' })
-        if (!['orig', 'prev', 'video', 'master'].includes(b.kind)) return res.status(400).json({ error: 'Bad kind' })
+        if (!['orig', 'prev', 'video', 'master', 'doc'].includes(b.kind)) return res.status(400).json({ error: 'Bad kind' })
         return res.json(signUpload(token, b.kind, b.name))
       }
 
@@ -166,6 +167,23 @@ export default async function handler(req, res) {
         const meta = await redis.get(K.gallery(token))
         if (meta?.coverId === item.id) await redis.set(K.gallery(token), { ...meta, cover: item.url })
         return res.json(item)
+      }
+
+      case 'addDoc': {
+        if (!(await redis.exists(K.gallery(token)))) return res.status(404).json({ error: 'Not found' })
+        if (!b.url) return res.status(400).json({ error: 'url required' })
+        const doc = { id: randomUUID(), name: String(b.name || 'document').slice(0, 200), url: b.url, size: Math.max(0, Number(b.size) || 0), createdAt: Date.now() }
+        await redis.hset(K.docs(token), { [doc.id]: JSON.stringify(doc) })
+        return res.status(201).json(doc)
+      }
+
+      case 'deleteDoc': {
+        const raw = await redis.hget(K.docs(token), b.id)
+        if (raw) {
+          await deleteFiles([parse(raw).url])
+          await redis.hdel(K.docs(token), b.id)
+        }
+        return res.json({ ok: true })
       }
 
       case 'setReelThumb': {
@@ -244,10 +262,10 @@ export default async function handler(req, res) {
       case 'deleteGallery': {
         const g = await loadGallery(token)
         if (g) {
-          const urls = [...g.items.flatMap(blobUrls), ...Object.values(g.meta.reelThumbs || {})]
+          const urls = [...g.items.flatMap(blobUrls), ...Object.values(g.meta.reelThumbs || {}), ...g.docs.map(d => d.url)]
           if (urls.length) await deleteFiles(urls)
         }
-        await redis.del(K.gallery(token), K.items(token), K.claimed(token), K.comments(token), K.approvals(token), K.people(token))
+        await redis.del(K.gallery(token), K.items(token), K.claimed(token), K.comments(token), K.approvals(token), K.people(token), K.docs(token))
         await redis.srem(K.index, token)
         return res.json({ ok: true })
       }

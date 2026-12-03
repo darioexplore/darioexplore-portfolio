@@ -13,7 +13,8 @@ export const K = {
   claimed: t => `dlv:claimed:${t}`,      // set of claimed item ids
   comments: t => `dlv:c:${t}`,           // hash id -> JSON comment
   approvals: t => `dlv:ok:${t}`,         // hash `${itemId}:${nameKey}` -> JSON { itemId, name, at }
-  people: t => `dlv:people:${t}`,        // hash nameKey -> JSON { name, email, at } (admin-only)
+  people: t => `dlv:people:${t}`,
+  docs: t => `dlv:docs:${t}`,            // hash id -> JSON { id, name, url, size, createdAt } (invoices etc.)        // hash nameKey -> JSON { name, email, at } (admin-only)
 }
 
 export function isAdmin(req) {
@@ -48,12 +49,13 @@ export async function loadGallery(token) {
   if (!/^[A-Za-z0-9_-]{8,40}$/.test(token || '')) return null
   const meta = await redis.get(K.gallery(token))
   if (!meta) return null
-  const [itemsHash, claimed, commentsHash, approvalsHash, peopleHash] = await Promise.all([
+  const [itemsHash, claimed, commentsHash, approvalsHash, peopleHash, docsHash] = await Promise.all([
     redis.hgetall(K.items(token)),
     redis.smembers(K.claimed(token)),
     redis.hgetall(K.comments(token)),
     redis.hgetall(K.approvals(token)),
     redis.hgetall(K.people(token)),
+    redis.hgetall(K.docs(token)),
   ])
   const items = Object.values(itemsHash || {}).map(parse)
     .sort((a, b) => (a.version ?? 0) - (b.version ?? 0) || a.name.localeCompare(b.name, undefined, { numeric: true }))
@@ -61,7 +63,8 @@ export async function loadGallery(token) {
     .sort((a, b) => a.t - b.t || a.createdAt - b.createdAt)
   const approvals = groupApprovals(approvalsHash)
   const people = Object.values(peopleHash || {}).map(parse).sort((a, b) => a.at - b.at)
-  return { meta: parse(meta), items, claimed: claimed || [], comments, approvals, people }
+  const docs = Object.values(docsHash || {}).map(parse).sort((a, b) => a.createdAt - b.createdAt)
+  return { meta: parse(meta), items, claimed: claimed || [], comments, approvals, people, docs }
 }
 
 // What a client is allowed to see: full-res URLs only for already-claimed photos.
@@ -70,7 +73,7 @@ export async function loadGallery(token) {
 export const isVideo = i => !!i.url
 export const reelOf = i => i.reel || 'main' // videos uploaded before reels existed form one reel
 
-export function publicView({ meta, items, claimed, comments, approvals }) {
+export function publicView({ meta, items, claimed, comments, approvals, docs = [] }) {
   const allowDownload = meta.allowDownload !== false // view-only projects never expose originals
   const claimedSet = new Set(allowDownload ? claimed : [])
   const photos = items.filter(i => !isVideo(i)).map(i => ({
@@ -92,6 +95,7 @@ export function publicView({ meta, items, claimed, comments, approvals }) {
     cover: meta.cover && !items.some(i => i.id === meta.coverId && isVideo(i)) ? meta.cover : photos[0]?.preview || null,
     highlights: (meta.highlights || []).map(id => photos.find(p => p.id === id)?.preview).filter(Boolean),
     reelThumbs: meta.reelThumbs || {},
+    docs: docs.map(d => ({ id: d.id, name: d.name, size: d.size, createdAt: d.createdAt, download: `${d.url}?download=1` })),
     claimed,
     photos,
     videos,

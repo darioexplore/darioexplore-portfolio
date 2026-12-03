@@ -115,6 +115,7 @@ export default function DeliveryAdmin() {
                   {[
                     g.photoCount ? `${g.photoCount} photo${g.photoCount !== 1 ? 's' : ''}` : null,
                     g.reelCount ? `${g.reelCount} reel${g.reelCount !== 1 ? 's' : ''}` : null,
+                    g.docCount ? `${g.docCount} doc${g.docCount !== 1 ? 's' : ''}` : null,
                   ].filter(Boolean).join(' · ') || 'Empty'}
                   {g.photoCount > 0 && (g.allowDownload === false ? ' · photos view only' : ` · ${g.claimedCount}/${g.limit || '∞'} downloaded`)}
                   {g.reelCount > 0 && (g.allowVideoDownload ? ' · videos downloadable' : ' · videos view only')}
@@ -232,17 +233,24 @@ function GalleryEditor({ token, onBack }) {
     return api('POST', { action: 'addItem', token, item: { name, url: sig.url, reel, master, fps } })
   }
 
-  // kind: 'photos' | 'reels' (each file = new reel) | 'version' (reel given)
+  async function uploadDoc(file) {
+    const sig = await sign('doc', file.name)
+    await uploadFile(sig, file, p => setUp(file.name, { pct: Math.round(p * 100) }))
+    await api('POST', { action: 'addDoc', token, name: file.name, url: sig.url, size: file.size })
+  }
+
+  // kind: 'photos' | 'docs' | 'reels' (each file = new reel) | 'version' (reel given)
   async function upload(files, kind, reel) {
     files = [...files]
     setUploads(u => [...u, ...files.map(f => ({ name: f.name, pct: 0 }))])
     let added
     const queue = [...files]
-    await Promise.all(Array.from({ length: Math.min(kind === 'photos' ? 3 : 1, queue.length) }, async () => {
+    await Promise.all(Array.from({ length: Math.min(kind === 'photos' || kind === 'docs' ? 3 : 1, queue.length) }, async () => {
       while (queue.length) {
         const file = queue.shift()
         try {
           if (kind === 'photos') await uploadPhoto(file)
+          else if (kind === 'docs') await uploadDoc(file)
           else added = await uploadVideo(file, reel)
           setUp(file.name, { pct: 100, done: true })
         } catch (e) {
@@ -347,6 +355,19 @@ function GalleryEditor({ token, onBack }) {
         ))}
       </section>
       )}
+
+      {/* ── Documents ── */}
+      <section className={s.adminList}>
+        <h2 className={s.sectionHead}>Documents <span className={s.muted}>{(g.docs || []).length} · always downloadable</span></h2>
+        {filePicker('+ Upload invoices / documents (PDF, etc.)', { accept: '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.zip,.png,.jpg,.jpeg', multiple: true, big: true, onPick: f => upload(f, 'docs') })}
+        {(g.docs || []).map(d => (
+          <div key={d.id} className={s.row}>
+            <span className={s.rowTitle}><b className={s.rowType}>{(d.name.match(/\.(\w{1,5})$/)?.[1] || 'file').toUpperCase()}</b> {d.name} <span className={s.muted}>· {new Date(d.createdAt).toLocaleDateString()}{d.size ? ` · ${(d.size / 1e6).toFixed(1)} MB` : ''}</span></span>
+            <a className={s.ghost} href={d.url} target="_blank" rel="noopener noreferrer">Open</a>
+            <button className={s.ghost} onClick={() => act({ action: 'deleteDoc', id: d.id }, `Delete ${d.name}? The client won't see it anymore.`)}>Delete</button>
+          </div>
+        ))}
+      </section>
 
       {(g.people || []).length > 0 && (
         <section className={s.adminList}>

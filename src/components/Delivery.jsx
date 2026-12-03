@@ -72,16 +72,18 @@ const ReelThumb = ({ data, reel }) => data.reelThumbs?.[reel.id]
 function Sections({ token, data, setData }) {
   const photos = data.photos ?? (data.type === 'photos' ? data.items : [])
   const reels = reelsOf(data.videos ?? (data.type === 'video' ? data.items : []))
+  const docs = data.docs || []
   const [view, go] = useHashView()
   const isDone = r => approvalState(data.approvals?.[r.latest.id], data.approvers).final
-  const both = photos.length > 0 && reels.length > 0
+  const kinds = [photos.length && 'photos', reels.length && 'reels', docs.length && 'docs'].filter(Boolean)
 
-  if (!photos.length && !reels.length) return <p className={s.center}>Your files will appear here soon.</p>
+  if (!kinds.length) return <p className={s.center}>Your files will appear here soon.</p>
 
   const reelId = view.startsWith('reel=') ? view.slice(5) : null
   const reel = reels.find(r => r.id === reelId) || (reels.length === 1 && view === 'reels' ? reels[0] : null)
 
   const photoGallery = <PhotoGallery token={token} data={{ ...data, items: photos }} setData={setData} />
+  const docList = <DocumentList docs={docs} />
   const review = r => <VideoReview key={r.id} token={token} data={{ ...data, items: r.versions, poster: data.reelThumbs?.[r.id] }} setData={setData} />
   const reelList = (
     <div className={s.folderGrid}>
@@ -100,39 +102,76 @@ function Sections({ token, data, setData }) {
   const back = (label, to) => <button className={s.backLink} onClick={() => go(to)}>← {label}</button>
 
   // Only one kind of content → show it directly.
-  if (!both) {
+  if (kinds.length === 1) {
     if (photos.length) return photoGallery
+    if (docs.length) return docList
     if (reels.length === 1) return review(reels[0])
     return reel ? <>{back('All reels', '')}{review(reel)}</> : reelList
   }
 
-  // Photos + reels → folders.
-  if (view === 'photos') return <>{back('All files', '')}{photoGallery}</>
+  // Several kinds → folders.
+  if (view === 'photos' && photos.length) return <>{back('All files', '')}{photoGallery}</>
+  if (view === 'docs' && docs.length) return <>{back('All files', '')}{docList}</>
   if (reel) return <>{back(reels.length > 1 ? 'All reels' : 'All files', reels.length > 1 ? 'reels' : '')}{review(reel)}</>
-  if (view === 'reels') return <>{back('All files', '')}{reelList}</>
+  if (view === 'reels' && reels.length) return <>{back('All files', '')}{reelList}</>
 
   const approved = reels.filter(isDone).length
   return (
     <div className={s.folderGrid}>
-      <button className={s.folder} onClick={() => go('photos')}>
-        <span className={`${s.folderThumb} ${s.mosaic}`}>
-          {[...new Set([...(data.highlights || []), data.cover, ...photos.map(p => p.preview)].filter(Boolean))].slice(0, 4).map(src => <img key={src} src={src} alt="" loading="lazy" />)}
-        </span>
-        <span className={s.folderBody}>
-          <span className={s.folderKind}>Folder</span>
-          <span className={s.folderTitle}>Photos</span>
-          <span className={s.muted}>{photos.length} photo{photos.length !== 1 ? 's' : ''}{data.allowDownload === false ? ' · view only' : ''}</span>
-        </span>
-      </button>
-      <button className={s.folder} onClick={() => go(reels.length === 1 ? `reel=${reels[0].id}` : 'reels')}>
-        <span className={s.folderThumb}><ReelThumb data={data} reel={reels[0]} /></span>
-        <span className={s.folderBody}>
-          <span className={s.folderKind}>Folder</span>
-          <span className={s.folderTitle}>{reels.length === 1 ? 'Reel' : 'Reels'}</span>
-          <span className={s.muted}>{reels.length} reel{reels.length !== 1 ? 's' : ''}{approved ? ` · ${approved} approved` : ''}</span>
-        </span>
-      </button>
+      {photos.length > 0 && (
+        <button className={s.folder} onClick={() => go('photos')}>
+          <span className={`${s.folderThumb} ${s.mosaic}`}>
+            {[...new Set([...(data.highlights || []), data.cover, ...photos.map(p => p.preview)].filter(Boolean))].slice(0, 4).map(src => <img key={src} src={src} alt="" loading="lazy" />)}
+          </span>
+          <span className={s.folderBody}>
+            <span className={s.folderKind}>Folder</span>
+            <span className={s.folderTitle}>Photos</span>
+            <span className={s.muted}>{photos.length} photo{photos.length !== 1 ? 's' : ''}{data.allowDownload === false ? ' · view only' : ''}</span>
+          </span>
+        </button>
+      )}
+      {reels.length > 0 && (
+        <button className={s.folder} onClick={() => go(reels.length === 1 ? `reel=${reels[0].id}` : 'reels')}>
+          <span className={s.folderThumb}><ReelThumb data={data} reel={reels[0]} /></span>
+          <span className={s.folderBody}>
+            <span className={s.folderKind}>Folder</span>
+            <span className={s.folderTitle}>{reels.length === 1 ? 'Reel' : 'Reels'}</span>
+            <span className={s.muted}>{reels.length} reel{reels.length !== 1 ? 's' : ''}{approved ? ` · ${approved} approved` : ''}</span>
+          </span>
+        </button>
+      )}
+      {docs.length > 0 && (
+        <button className={s.folder} onClick={() => go('docs')}>
+          <span className={`${s.folderThumb} ${s.docThumb}`}>
+            <span className={s.docSheet}><span className={s.docExt}>{ext(docs[0].name)}</span></span>
+          </span>
+          <span className={s.folderBody}>
+            <span className={s.folderKind}>Folder</span>
+            <span className={s.folderTitle}>Documents</span>
+            <span className={s.muted}>{docs.length} file{docs.length !== 1 ? 's' : ''} · invoices & paperwork</span>
+          </span>
+        </button>
+      )}
     </div>
+  )
+}
+
+const ext = name => (name.match(/\.(\w{1,5})$/)?.[1] || 'file').toUpperCase()
+const fmtSize = b => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : b ? `${Math.max(1, Math.round(b / 1e3))} KB` : '')
+
+function DocumentList({ docs }) {
+  return (
+    <section className={s.docList}>
+      <div className={s.eyebrow}>Documents</div>
+      {docs.map(d => (
+        <a key={d.id} className={s.docRow} href={d.download} download={d.name}>
+          <span className={s.docBadge}>{ext(d.name)}</span>
+          <span className={s.docName}>{d.name}</span>
+          <span className={s.muted}>{[fmtSize(d.size), new Date(d.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })].filter(Boolean).join(' · ')}</span>
+          <span className={s.docDl}>↓ Download</span>
+        </a>
+      ))}
+    </section>
   )
 }
 
