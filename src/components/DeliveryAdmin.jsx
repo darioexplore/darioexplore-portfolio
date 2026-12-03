@@ -462,11 +462,12 @@ function PhotoManager({ token, meta, items, claimedSet, act }) {
         </button>
         {selIds.length > 0 && <>
           <span className={s.muted}>{selIds.length} selected</span>
-          {selIds.length === 1 && <button className={s.ghost} onClick={() => act({ action: 'setCover', id: selIds[0] })}>Set as cover</button>}
+          {selIds.length === 1 && <button className={s.ghost} onClick={() => act({ action: 'setCover', id: selIds[0] })}>Set as cover (banner)</button>}
+          {selIds.length <= 4 && <button className={s.ghost} onClick={async () => { if (await act({ action: 'setHighlights', ids: selIds })) setSel(new Set()) }}>Use as folder preview ({selIds.length}/4)</button>}
           <button className={s.ghost} onClick={() => setSel(new Set())}>Clear</button>
           <button className={s.cta} onClick={bulkDelete}>Delete {selIds.length}</button>
         </>}
-        {selIds.length === 0 && <span className={s.muted}>Click photos to select · Shift-click for a range</span>}
+        {selIds.length === 0 && <span className={s.muted}>Click photos to select · Shift-click for a range · pick 1 for the banner cover, up to 4 for the folder preview</span>}
       </div>
 
       <div className={s.adminGrid}>
@@ -485,7 +486,9 @@ function PhotoManager({ token, meta, items, claimedSet, act }) {
             >
               <img src={i.preview} alt={i.name} loading="lazy" draggable={false} />
               <span className={`${s.check} ${on ? s.checkOn : ''}`}>{on ? '✓' : ''}</span>
-              {meta.coverId === i.id && <span className={s.coverTag}>Cover</span>}
+              {(meta.coverId === i.id || (meta.highlights || []).includes(i.id)) && (
+                <span className={s.coverTag}>{[meta.coverId === i.id && 'Cover', (meta.highlights || []).includes(i.id) && `Preview ${(meta.highlights || []).indexOf(i.id) + 1}`].filter(Boolean).join(' · ')}</span>
+              )}
               {claimedSet.has(i.id) && <span className={s.badge}>↓ Downloaded</span>}
             </figure>
           )

@@ -26,7 +26,7 @@ export default function Delivery({ token }) {
             <div>
               {data.client && <div className={s.heroEyebrow}>{data.client}</div>}
               <h1 className={s.title}>{data.title}</h1>
-              <a href="#gallery" className={s.heroCta}>View gallery ↓</a>
+
             </div>
           </div>
         </header>
@@ -112,7 +112,7 @@ function Sections({ token, data, setData }) {
     <div className={s.folderGrid}>
       <button className={s.folder} onClick={() => go('photos')}>
         <span className={`${s.folderThumb} ${s.mosaic}`}>
-          {photos.slice(0, 4).map(p => <img key={p.id} src={p.preview} alt="" loading="lazy" />)}
+          {[...new Set([...(data.highlights || []), data.cover, ...photos.map(p => p.preview)].filter(Boolean))].slice(0, 4).map(src => <img key={src} src={src} alt="" loading="lazy" />)}
         </span>
         <span className={s.folderBody}>
           <span className={s.folderKind}>Folder</span>

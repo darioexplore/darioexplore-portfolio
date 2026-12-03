@@ -402,3 +402,10 @@
 .uploadBar { height: 3px; background: var(--rule); overflow: hidden; }
 .uploadBarFill { height: 100%; background: var(--accent); transition: width .3s ease-out; }
 @media (prefers-reduced-motion: reduce) { .uploadPanel { animation: none; } .uploadBarFill { transition: none; } }
+
+/* compact banner: content visible without scrolling */
+.hero { height: clamp(220px, 38vh, 420px); }
+.heroInner { padding-bottom: 28px; }
+.hero .title { font-size: clamp(26px, 4vw, 48px); }
+.hero::after { background: linear-gradient(to bottom, rgba(14,12,11,.35), transparent 35%, transparent 45%, rgba(14,12,11,.7)); }
+.folderGrid { padding-top: 24px; }

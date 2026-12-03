@@ -90,6 +90,7 @@ export function publicView({ meta, items, claimed, comments, approvals }) {
     allowDownload,
     allowVideoDownload,
     cover: meta.cover && !items.some(i => i.id === meta.coverId && isVideo(i)) ? meta.cover : photos[0]?.preview || null,
+    highlights: (meta.highlights || []).map(id => photos.find(p => p.id === id)?.preview).filter(Boolean),
     claimed,
     photos,
     videos,

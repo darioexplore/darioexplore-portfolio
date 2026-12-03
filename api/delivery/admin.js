@@ -168,6 +168,15 @@ export default async function handler(req, res) {
         return res.json(item)
       }
 
+      case 'setHighlights': {
+        const meta = await redis.get(K.gallery(token))
+        if (!meta) return res.status(404).json({ error: 'Not found' })
+        const photoIds = new Set(Object.values((await redis.hgetall(K.items(token))) || {}).map(parse).filter(i => !isVideo(i)).map(i => i.id))
+        const next = { ...meta, highlights: [...new Set(b.ids || [])].filter(id => photoIds.has(id)).slice(0, 4) }
+        await redis.set(K.gallery(token), next)
+        return res.json(next)
+      }
+
       case 'setCover': {
         const raw = await redis.hget(K.items(token), b.id)
         const meta = await redis.get(K.gallery(token))
