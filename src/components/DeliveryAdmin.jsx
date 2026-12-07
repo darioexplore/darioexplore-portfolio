@@ -203,9 +203,9 @@ function GalleryEditor({ token, onBack }) {
   const setUp = (name, patch) => setUploads(u => u.map(x => (x.name === name ? { ...x, ...patch } : x)))
   const sign = (kind, name) => api('POST', { action: 'signUpload', token, kind, name })
 
-  // Original file, untouched (only the lossless fast-start reorder + frame-rate read).
+  // Heavy originals get a streaming copy for instant playback; the original is kept for download.
   const prepareForUpload = file => {
-    setUp(file.name, { pct: 0, note: 'Preparing…' })
+    setUp(file.name, { pct: 0, note: 'Preparing fast-play copy…' })
     return import('../utils/reviewCopy').then(({ prepareVideo }) => prepareVideo(file))
   }
 
@@ -217,10 +217,9 @@ function GalleryEditor({ token, onBack }) {
     await api('POST', { action: 'addItem', token, item: { name: file.name, original: origSig.url, download: `${origSig.url}?download=1`, preview: prevSig.url, w, h } })
   }
 
-  // When clients may download videos and the review copy was converted, also store the
-  // untouched original so downloads are full quality.
+  // When a streaming copy was made, also store the untouched original (what Download gives).
   async function uploadMaster(file, converted) {
-    if (!meta.allowVideoDownload || !converted) return undefined
+    if (!converted) return undefined
     const sig = await sign('master', file.name)
     await uploadFile(sig, file, p => setUp(file.name, { pct: Math.round(p * 60), note: null }))
     return sig.url
@@ -231,7 +230,7 @@ function GalleryEditor({ token, onBack }) {
     const master = await uploadMaster(file, converted)
     const sig = await sign('video', name)
     await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round((master ? 60 : 0) + p * (master ? 40 : 100)), note: null }))
-    return api('POST', { action: 'addItem', token, item: { name, url: sig.url, reel, master, fps } })
+    return api('POST', { action: 'addItem', token, item: { name: file.name, url: sig.url, reel, master, fps } })
   }
 
   async function uploadDoc(file) {
@@ -270,7 +269,7 @@ function GalleryEditor({ token, onBack }) {
       const master = await uploadMaster(file, converted)
       const sig = await sign('video', name)
       await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round((master ? 60 : 0) + p * (master ? 40 : 100)), note: null }))
-      await api('POST', { action: 'replaceItem', token, id: item.id, url: sig.url, name, master, fps })
+      await api('POST', { action: 'replaceItem', token, id: item.id, url: sig.url, name: file.name, master, fps })
       setUp(file.name, { pct: 100, done: true })
       load()
     } catch (e) {
