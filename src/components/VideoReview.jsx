@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import s from './Delivery.module.css'
-import { canPrefetch, queueDownload, downloadFully } from '../utils/prefetch'
 
 const COLORS = ['#E53935', '#FFD400', '#FFFFFF', '#00C2FF']
 const COMMON_FPS = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60]
@@ -118,26 +117,35 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [loadError, setLoadError] = useState(false)
-  const [blobSrc, setBlobSrc] = useState(null) // whole file in memory once downloaded
-  const [cachePct, setCachePct] = useState(0)
-  const restore = useRef(null) // { t, playing } carried over when switching to the local copy
+  // Originals can be heavier than the viewer's connection. Rather than stutter, wait until
+  // the browser says the rest can play without stopping, then play.
+  const [loadingToPlay, setLoadingToPlay] = useState(false)
+  const [bufPct, setBufPct] = useState(0)
+  const wantPlay = useRef(false)
+  const samples = useRef([]) // [wallSeconds, bufferedEndSeconds] to estimate download speed
+  const [waitSecs, setWaitSecs] = useState(null)
+  const bufEndNow = () => {
+    const v = vRef.current
+    if (!v?.buffered.length) return 0
+    let end = 0
+    for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime + 0.5) end = Math.max(end, v.buffered.end(i))
+    return end
+  }
+  // Can playback start now and reach the end without stopping, at the measured loading speed?
+  const readyToPlay = () => {
+    const v = vRef.current
+    if (!v?.duration) return false
+    const end = bufEndNow(), remaining = v.duration - v.currentTime, ahead = end - v.currentTime
+    if (end >= v.duration - 0.1) { setWaitSecs(0); return true }
+    const ss = samples.current, a = ss[0], b = ss[ss.length - 1]
+    if (!a || b[0] - a[0] < 1.5) return false // not enough data to judge yet
+    const rate = (b[1] - a[1]) / (b[0] - a[0]) // seconds of video loaded per second
+    const need = remaining * Math.max(0, 1 - rate) * 1.15 + 1
+    setWaitSecs(rate > 0 ? Math.max(0, Math.ceil((need - ahead) / rate)) : null)
+    return ahead >= need
+  }
 
-  // Download the latest version completely in the background; then play it locally.
-  useEffect(() => {
-    if (!isLatest || !canPrefetch()) return
-    const ctrl = new AbortController()
-    let objectUrl
-    queueDownload(async () => {
-      if (ctrl.signal.aborted) return
-      const blob = await downloadFully(video.url, { signal: ctrl.signal, onProgress: setCachePct }).catch(() => null)
-      if (!blob || ctrl.signal.aborted) return
-      const v = vRef.current
-      restore.current = v ? { t: v.currentTime, playing: !v.paused } : null
-      objectUrl = URL.createObjectURL(blob)
-      setBlobSrc(objectUrl)
-    }, active)
-    return () => { ctrl.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
-  }, [video.url, isLatest]) // eslint-disable-line react-hooks/exhaustive-deps
+  const restore = useRef(null)
   const [buffering, setBuffering] = useState(true)
 
   const frame = frameOf(t, fps)
@@ -171,6 +179,9 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
   const seekTo = useCallback(time => {
     const v = vRef.current
     if (!v) return
+    wantPlay.current = false
+    samples.current = []
+    setLoadingToPlay(false)
     v.pause()
     v.currentTime = Math.max(0, Math.min(time, (v.duration || 0) - 0.001))
     setT(v.currentTime)
@@ -182,11 +193,29 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
     seekTo(timeOfFrame(frameOf(v.currentTime, fps) + d, fps))
   }, [fps, seekTo])
 
+  const playWhenReady = useCallback(() => {
+    const v = vRef.current
+    if (!v) return
+    wantPlay.current = true
+    if (readyToPlay()) { setLoadingToPlay(false); v.play().catch(() => {}); return }
+    v.pause()
+    setLoadingToPlay(true)
+  }, [])
   const togglePlay = useCallback(() => {
     const v = vRef.current
     if (!v) return
-    if (v.paused) { setDrawMode(false); setActiveComment(null); v.play() } else v.pause()
-  }, [])
+    if (v.paused && !wantPlay.current) { setDrawMode(false); setActiveComment(null); playWhenReady() }
+    else { wantPlay.current = false; setLoadingToPlay(false); v.pause() }
+  }, [playWhenReady])
+  const onBufferProgress = () => {
+    const v = vRef.current
+    if (!v?.duration) return
+    const end = bufEndNow()
+    setBufPct(Math.min(1, end / v.duration))
+    const now = performance.now() / 1000
+    samples.current = [...samples.current.filter(([t]) => now - t < 4), [now, end]]
+    if (wantPlay.current && v.paused && readyToPlay()) { setLoadingToPlay(false); v.play().catch(() => {}) }
+  }
 
   // Older uploads have no stored fps: measure it from real playback, without extra downloads.
   useEffect(() => {
@@ -219,7 +248,7 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
 
   // Keyboard: space = play/pause, ←/→ = one frame, shift = one second
   // Hidden (pre-loading) players: no keyboard shortcuts, and stop playback when hidden.
-  useEffect(() => { if (!active) vRef.current?.pause() }, [active])
+  useEffect(() => { if (!active) { wantPlay.current = false; setLoadingToPlay(false); vRef.current?.pause() } }, [active])
 
   useEffect(() => {
     if (!active) return
@@ -390,9 +419,9 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
         <div ref={wrapRef} className={s.stage} style={stageStyle}>
           <video
             ref={vRef}
-            src={blobSrc || video.url}
+            src={video.url}
             playsInline
-            preload="auto"
+            preload={active ? 'auto' : 'metadata'} // hidden players must not compete for bandwidth
             muted={muted}
             crossOrigin="anonymous"
             poster={poster}
@@ -401,11 +430,13 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
             onPause={() => { setPlaying(false); setT(vRef.current.currentTime) }}
             onClick={togglePlay}
             onError={() => setLoadError(true)}
-            onWaiting={() => setBuffering(true)}
+            onWaiting={() => { setBuffering(true); if (wantPlay.current) playWhenReady() }}
+            onProgress={onBufferProgress}
+            onEnded={() => { wantPlay.current = false }}
             onSeeking={() => setBuffering(true)}
             onCanPlay={() => setBuffering(false)}
             onPlaying={() => setBuffering(false)}
-            onSeeked={() => { setBuffering(false); setT(vRef.current.currentTime) }}
+            onSeeked={() => { setBuffering(false); setT(vRef.current.currentTime); onBufferProgress() }}
             onContextMenu={e => e.preventDefault()}
             className={s.video}
           />
@@ -417,7 +448,9 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
             onPointerUp={onUp}
             onPointerCancel={onUp}
           />
-          {buffering && !loadError && <div className={s.buffering} aria-live="polite"><span className={s.spinner} />Loading…</div>}
+          {loadingToPlay && !loadError
+            ? <div className={s.buffering} aria-live="polite"><span className={s.spinner} />Loading original file… {Math.round(bufPct * 100)}%{waitSecs ? ` · plays in ~${waitSecs}s` : ''}</div>
+            : buffering && !loadError && <div className={s.buffering} aria-live="polite"><span className={s.spinner} />Loading…</div>}
           {loadError && (
             <div className={s.stageError}>
               This video can't be played right now.<br />{admin ? 'Use “Replace file” above to upload it again. Comments are kept.' : 'Please ask Dario to re-upload it.'}
@@ -428,6 +461,7 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
 
         {/* Timeline */}
         <div className={s.track} onPointerDown={onTrackDown} onPointerMove={e => e.buttons === 1 && !e.target.dataset.marker && scrub(e)} role="slider" aria-label="Timeline" aria-valuemin={0} aria-valuemax={duration} aria-valuenow={t}>
+          <div className={s.trackLoaded} style={{ width: `${bufPct * 100}%` }} />
           <div className={s.trackFill} style={{ width: duration ? `${(t / duration) * 100}%` : 0 }} />
           {duration > 0 && comments.map(c => (
             <button
@@ -447,7 +481,7 @@ function Player({ token, video, comments: all, setData, admin, onReply, onCommen
           <button className={s.ctl} onClick={() => step(-1)} aria-label="Previous frame" title="Previous frame (←)">‹</button>
           <button className={s.ctl} onClick={togglePlay} aria-label={playing ? 'Pause' : 'Play'} title="Play / pause (space)">{playing ? '❚❚' : '▶'}</button>
           <button className={s.ctl} onClick={() => step(1)} aria-label="Next frame" title="Next frame (→)">›</button>
-          <span className={s.tc}>{timecode(t, fps)} <span className={s.mutedTc}>/ {timecode(duration, fps)} · F{frame} · {fps}fps{blobSrc ? ' · fully loaded ✓' : cachePct > 0 ? ` · loading ${Math.round(cachePct * 100)}%` : ''}</span></span>
+          <span className={s.tc}>{timecode(t, fps)} <span className={s.mutedTc}>/ {timecode(duration, fps)} · F{frame} · {fps}fps</span></span>
           <span className={s.spacer} />
           <button className={`${s.ctl} ${drawMode ? s.ctlOn : ''}`} onClick={startDraw} aria-pressed={drawMode} title="Draw on this frame">✎ Draw</button>
           {drawMode && COLORS.map(c => (

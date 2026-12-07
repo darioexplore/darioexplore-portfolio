@@ -458,3 +458,4 @@
 .paidOn .input { width: auto; padding: 7px 8px; font-size: 12px; text-transform: none; }
 .rowTitle:has(.inlineEdit) { overflow: visible; white-space: normal; flex-basis: 100%; }
 .warnText { color: var(--accent); }
+.trackLoaded { position: absolute; left: 0; top: 10px; height: 2px; background: rgba(14,12,11,.28); pointer-events: none; transition: width .3s linear; }
