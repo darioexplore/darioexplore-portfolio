@@ -5,3 +5,8 @@ compatibility_date = "2026-11-01"
 [[r2_buckets]]
 binding = "BUCKET"
 bucket_name = "darioexplore-delivery"
+
+# workers.dev is blocked in China; clients load files from this domain instead.
+[[routes]]
+pattern = "files.darioexplore.com"
+custom_domain = true
