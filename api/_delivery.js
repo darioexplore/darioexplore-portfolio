@@ -77,7 +77,7 @@ export function publicView({ meta, items, claimed, comments, approvals, docs = [
   const allowDownload = meta.allowDownload !== false // view-only projects never expose originals
   const claimedSet = new Set(allowDownload ? claimed : [])
   const photos = items.filter(i => !isVideo(i)).map(i => ({
-    id: i.id, name: i.name, preview: i.preview, w: i.w, h: i.h,
+    id: i.id, name: i.name, preview: i.preview, thumb: i.thumb || i.preview, w: i.w, h: i.h,
     ...(claimedSet.has(i.id) ? { download: i.download } : {}),
   }))
   const allowVideoDownload = meta.allowVideoDownload === true // videos are view-only unless enabled

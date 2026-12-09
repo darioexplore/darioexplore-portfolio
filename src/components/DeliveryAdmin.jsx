@@ -4,7 +4,8 @@ import s from './Delivery.module.css'
 import VideoReview, { reelsOf, approvalState } from './VideoReview'
 
 const SESSION_KEY = 'dv_admin_pw' // shared with /links/admin
-const PREVIEW_PX = 2000
+const PREVIEW_PX = 2000 // lightbox
+const THUMB_PX = 800 // grid
 
 const getPw = () => sessionStorage.getItem(SESSION_KEY) || ''
 
@@ -20,9 +21,9 @@ async function api(method, body, query = '') {
 }
 
 // Client-side downscale so clients never receive the original file before claiming.
-async function makePreview(file) {
+async function makePreview(file, px = PREVIEW_PX, q = 0.82) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' })
-  const scale = Math.min(1, PREVIEW_PX / Math.max(bmp.width, bmp.height))
+  const scale = Math.min(1, px / Math.max(bmp.width, bmp.height))
   const w = Math.round(bmp.width * scale)
   const h = Math.round(bmp.height * scale)
   const canvas = document.createElement('canvas')
@@ -30,7 +31,7 @@ async function makePreview(file) {
   canvas.height = h
   canvas.getContext('2d').drawImage(bmp, 0, 0, w, h)
   bmp.close()
-  const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.82))
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', q))
   return { blob, w, h }
 }
 
@@ -210,11 +211,13 @@ function GalleryEditor({ token, onBack }) {
   }
 
   async function uploadPhoto(file) {
-    const [origSig, prevSig] = await Promise.all([sign('orig', file.name), sign('prev', file.name.replace(/\.\w+$/, '') + '.jpg')])
+    const jpg = file.name.replace(/\.\w+$/, '') + '.jpg'
+    const [origSig, prevSig, thumbSig] = await Promise.all([sign('orig', file.name), sign('prev', jpg), sign('thumb', jpg)])
     const origP = uploadFile(origSig, file, p => setUp(file.name, { pct: Math.round(p * 95) }))
     const prevP = makePreview(file).then(({ blob, w, h }) => uploadFile(prevSig, blob).then(() => ({ w, h })))
-    const [, { w, h }] = await Promise.all([origP, prevP])
-    await api('POST', { action: 'addItem', token, item: { name: file.name, original: origSig.url, download: `${origSig.url}?download=1`, preview: prevSig.url, w, h } })
+    const thumbP = makePreview(file, THUMB_PX, 0.78).then(({ blob }) => uploadFile(thumbSig, blob)) // small grid image, like Pixieset
+    const [, { w, h }] = await Promise.all([origP, prevP, thumbP])
+    await api('POST', { action: 'addItem', token, item: { name: file.name, original: origSig.url, download: `${origSig.url}?download=1`, preview: prevSig.url, thumb: thumbSig.url, w, h } })
   }
 
   // When a streaming copy was made, also store the untouched original (what Download gives).

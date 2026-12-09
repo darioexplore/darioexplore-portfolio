@@ -6,7 +6,7 @@ const approverList = v => (Array.isArray(v) ? v : String(v || '').split(','))
   .map(n => String(n).trim().slice(0, 60)).filter(Boolean).slice(0, 10)
 const parse = v => (typeof v === 'string' ? JSON.parse(v) : v)
 const coverOf = item => item.preview || item.url || null
-const blobUrls = item => [item.preview, item.original, item.url, item.master].filter(Boolean)
+const blobUrls = item => [item.preview, item.thumb, item.original, item.url, item.master].filter(Boolean)
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store')
@@ -124,7 +124,7 @@ export default async function handler(req, res) {
           createdAt: Date.now(),
           ...(version ? { version, reel } : {}),
           ...(i.url ? { url: i.url, ...(i.master ? { master: i.master } : {}), ...(Number(i.fps) > 0 && Number(i.fps) <= 240 ? { fps: Number(i.fps) } : {}) } : {}),
-          ...(i.original ? { original: i.original, download: i.download || i.original, preview: i.preview, w: i.w, h: i.h } : {}),
+          ...(i.original ? { original: i.original, download: i.download || i.original, preview: i.preview, ...(i.thumb ? { thumb: i.thumb } : {}), w: i.w, h: i.h } : {}),
         }
         await redis.hset(K.items(token), { [item.id]: JSON.stringify(item) })
         const meta = await redis.get(K.gallery(token))
@@ -154,7 +154,7 @@ export default async function handler(req, res) {
 
       case 'signUpload': {
         if (!(await redis.exists(K.gallery(token)))) return res.status(404).json({ error: 'Not found' })
-        if (!['orig', 'prev', 'video', 'master', 'doc'].includes(b.kind)) return res.status(400).json({ error: 'Bad kind' })
+        if (!['orig', 'prev', 'thumb', 'video', 'master', 'doc'].includes(b.kind)) return res.status(400).json({ error: 'Bad kind' })
         return res.json(signUpload(token, b.kind, b.name))
       }
 
