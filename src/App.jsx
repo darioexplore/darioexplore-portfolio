@@ -12,8 +12,16 @@ import ProjectPage from './components/ProjectPage'
 import LinksPage from './components/LinksPage'
 import AdminPage from './components/AdminPage'
 import MediaKit from './components/MediaKit'
-const Delivery = lazy(() => import('./components/Delivery'))
-const DeliveryAdmin = lazy(() => import('./components/DeliveryAdmin'))
+// After a deploy, an open or cached page may ask for code files that no longer exist:
+// reload once to get the new version instead of showing a blank page.
+const load = f => () => f().then(m => { sessionStorage.removeItem('dv_reloaded'); return m }, e => {
+  if (sessionStorage.getItem('dv_reloaded')) throw e
+  sessionStorage.setItem('dv_reloaded', '1')
+  window.location.reload()
+  return new Promise(() => {})
+})
+const Delivery = lazy(load(() => import('./components/Delivery')))
+const DeliveryAdmin = lazy(load(() => import('./components/DeliveryAdmin')))
 import { getProject } from './data/projects'
 
 function getRoute() {
