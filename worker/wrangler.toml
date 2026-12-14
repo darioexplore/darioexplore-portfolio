@@ -8,8 +8,9 @@ preview_urls = false
 binding = "BUCKET"
 bucket_name = "darioexplore-delivery"
 
-# workers.dev is blocked in China; clients load files from this domain instead.
-[[routes]]
-pattern = "files.darioexplore.com"
-custom_domain = true
-zone_name = "darioexplore.com"
+# China (workers.dev blocked there): parked. darioexplore.com zone lives in a different
+# Cloudflare account than this worker, so the custom domain can't attach yet.
+# [[routes]]
+# pattern = "files.darioexplore.com"
+# custom_domain = true
+# zone_name = "darioexplore.com"
