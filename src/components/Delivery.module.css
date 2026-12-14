@@ -63,6 +63,7 @@
 
 /* Grid */
 .grid { columns: 3 300px; column-gap: 12px; }
+@media (max-width: 700px) { .grid { columns: 2; column-gap: 6px; } .tile { margin-bottom: 6px; } }
 .tile { position: relative; margin: 0 0 12px; break-inside: avoid; background: var(--rule); overflow: hidden; }
 .tile img { display: block; width: 100%; height: auto; cursor: zoom-in; user-select: none; -webkit-user-drag: none; transition: transform .6s cubic-bezier(.22,1,.36,1), opacity .3s; }
 .tile:hover img { transform: scale(1.02); }
@@ -367,7 +368,8 @@
 .folderBody { display: flex; flex-direction: column; gap: 4px; padding: 16px 18px 18px; }
 .folderKind { font-size: 10px; letter-spacing: .2em; text-transform: uppercase; color: var(--accent); }
 .folderTitle { font-family: var(--font-display); font-size: 22px; text-transform: uppercase; line-height: 1; }
-.backLink { display: inline-block; margin: 24px 0 0; padding: 0; background: none; border: 0; color: var(--accent); font-family: var(--font-mono); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; cursor: pointer; }
+.backBar { position: sticky; top: 0; z-index: 5; margin: 12px 0 0; padding: 12px 0; background: var(--bg); }
+.backLink { display: inline-block; margin: 0; padding: 6px 0; background: none; border: 0; color: var(--accent); font-family: var(--font-mono); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; cursor: pointer; }
 .backLink:hover { text-decoration: underline; }
 .mosaic { grid-template-rows: repeat(2, minmax(0, 1fr)); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mosaic img { min-height: 0; min-width: 0; }

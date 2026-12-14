@@ -20,7 +20,10 @@ export default function Delivery({ token }) {
     <div className={s.page}>
       {data.cover ? (
         <header className={s.hero}>
-          <img src={data.cover} alt="" className={s.heroImg} />
+          <picture>
+            {data.coverThumb && <source media="(max-width: 700px)" srcSet={data.coverThumb} />}
+            <img src={data.cover} alt="" className={s.heroImg} fetchpriority="high" />
+          </picture>
           <div className={s.heroInner}>
             <span className={s.brand}>Dario Viegas<span className={s.dot}>.</span></span>
             <div>
@@ -48,21 +51,33 @@ export default function Delivery({ token }) {
 /* ─────────────────────── Photos + reels ─────────────────────── */
 
 // Navigation lives in the URL hash (#photos, #reels, #reel=<id>) so the phone's back button works.
+// Every in-page step is a real history entry; the on-page "← back" buttons use history.back()
+// when they can, so the phone's back gesture and the buttons always agree.
 function useHashView() {
   const read = () => decodeURIComponent(window.location.hash.slice(1))
   const [view, setView] = useState(read)
   useEffect(() => {
     const on = () => setView(read())
+    window.addEventListener('popstate', on)
     window.addEventListener('hashchange', on)
-    return () => window.removeEventListener('hashchange', on)
+    return () => { window.removeEventListener('popstate', on); window.removeEventListener('hashchange', on) }
   }, [])
+  const top = () => document.getElementById('gallery')?.scrollIntoView()
   const go = v => {
-    window.location.hash = v ? encodeURIComponent(v).replace(/%3D/g, '=') : ''
-    if (!v) history.replaceState(null, '', window.location.pathname) // clean URL on home
+    history.pushState({ dv: true }, '', v ? '#' + encodeURIComponent(v).replace(/%3D/g, '=') : window.location.pathname)
     setView(v)
-    document.getElementById('gallery')?.scrollIntoView({ behavior: 'smooth' })
+    top()
   }
-  return [view, go]
+  // Back to `to`: undo our own step if the previous entry is it, else jump there.
+  const back = to => {
+    if (history.state?.dv && history.state.from === to) { history.back(); top() } else go(to)
+  }
+  const goFrom = v => {
+    history.pushState({ dv: true, from: read() }, '', v ? '#' + encodeURIComponent(v).replace(/%3D/g, '=') : window.location.pathname)
+    setView(v)
+    top()
+  }
+  return [view, goFrom, back]
 }
 
 // Reel covers are small JPGs (made at upload). Never a <video>: phones choke on several 4K decoders.
@@ -85,7 +100,7 @@ function Sections({ token, data, setData }) {
 function sectionsView({ token, data, setData, reels }) {
   const photos = data.photos ?? (data.type === 'photos' ? data.items : [])
   const docs = data.docs || []
-  const [view, go] = useHashView()
+  const [view, go, goBack] = useHashView()
   const isDone = r => approvalState(data.approvals?.[r.latest.id], data.approvers).final
   const kinds = [photos.length && 'photos', reels.length && 'reels', docs.length && 'docs'].filter(Boolean)
 
@@ -111,7 +126,7 @@ function sectionsView({ token, data, setData, reels }) {
       ))}
     </div>
   )
-  const back = (label, to) => <button className={s.backLink} onClick={() => go(to)}>← {label}</button>
+  const back = (label, to) => <div className={s.backBar}><button className={s.backLink} onClick={() => goBack(to)}>← {label}</button></div>
 
   // Only one kind of content → show it directly.
   if (kinds.length === 1) {
@@ -375,23 +390,40 @@ function PhotoGallery({ token, data, setData }) {
 function Lightbox({ items, index, setIndex, claimed, selected, unlimited, viewOnly, onToggle }) {
   const item = items[index]
   const go = useCallback(d => setIndex(i => (i + d + items.length) % items.length), [items.length, setIndex])
+  // The open photo is a history entry: the phone's back gesture closes it instead of leaving the page.
+  const close = useCallback(() => history.back(), [])
+  useEffect(() => {
+    history.pushState({ ...history.state, lb: true }, '')
+    const onPop = () => setIndex(null)
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [setIndex])
+  useEffect(() => { // next/previous photos are ready before the swipe
+    for (const d of [1, -1]) new Image().src = items[(index + d + items.length) % items.length].preview
+  }, [index, items])
+  const touch = useRef(null)
 
   useEffect(() => {
     const onKey = e => {
-      if (e.key === 'Escape') setIndex(null)
+      if (e.key === 'Escape') close()
       if (e.key === 'ArrowRight') go(1)
       if (e.key === 'ArrowLeft') go(-1)
     }
     window.addEventListener('keydown', onKey)
     document.body.style.overflow = 'hidden'
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
-  }, [go, setIndex])
+  }, [go, close])
 
   const isClaimed = claimed.has(item.id)
   const isSel = selected.has(item.id)
 
   return (
-    <div className={s.lightbox} onClick={() => setIndex(null)}>
+    <div
+      className={s.lightbox}
+      onClick={close}
+      onTouchStart={e => { touch.current = e.touches[0].clientX }}
+      onTouchEnd={e => { const dx = e.changedTouches[0].clientX - (touch.current ?? 0); if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1) }}
+    >
       <img src={item.preview} alt={item.name} onClick={e => e.stopPropagation()} onContextMenu={e => e.preventDefault()} draggable={false} />
       <button className={`${s.nav} ${s.prev}`} onClick={e => { e.stopPropagation(); go(-1) }} aria-label="Previous">‹</button>
       <button className={`${s.nav} ${s.next}`} onClick={e => { e.stopPropagation(); go(1) }} aria-label="Next">›</button>
@@ -400,7 +432,7 @@ function Lightbox({ items, index, setIndex, claimed, selected, unlimited, viewOn
         {viewOnly ? null : isClaimed
           ? <a className={s.cta} href={item.download} download={item.name}>↓ Download</a>
           : !unlimited && <button className={isSel ? s.cta : s.ghost} onClick={() => onToggle(item.id)}>{isSel ? '✓ Selected' : '+ Select'}</button>}
-        <button className={s.ghost} onClick={() => setIndex(null)} aria-label="Close">Close</button>
+        <button className={s.ghost} onClick={close} aria-label="Close">Close</button>
       </div>
     </div>
   )

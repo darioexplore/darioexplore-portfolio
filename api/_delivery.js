@@ -93,6 +93,7 @@ export function publicView({ meta, items, claimed, comments, approvals, docs = [
     allowDownload,
     allowVideoDownload,
     cover: meta.cover && !items.some(i => i.id === meta.coverId && isVideo(i)) ? meta.cover : photos[0]?.preview || null,
+    coverThumb: photos.find(p => p.preview === meta.cover)?.thumb || null, // lighter cover for phones
     highlights: (meta.highlights || []).map(id => photos.find(p => p.id === id)?.preview).filter(Boolean),
     reelThumbs: meta.reelThumbs || {},
     reelNames: meta.reelNames || {},
