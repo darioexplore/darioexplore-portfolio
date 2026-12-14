@@ -35,6 +35,25 @@ async function makePreview(file, px = PREVIEW_PX, q = 0.82) {
   return { blob, w, h }
 }
 
+// First frame (at 1 s) of a local video file as a small JPG, for the reel cover.
+function videoCover(file) {
+  return new Promise((resolve, reject) => {
+    const v = document.createElement('video')
+    const url = URL.createObjectURL(file)
+    const done = r => { URL.revokeObjectURL(url); r() }
+    v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = url
+    v.onloadedmetadata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 2) }
+    v.onseeked = () => {
+      const scale = Math.min(1, 1280 / Math.max(v.videoWidth, v.videoHeight))
+      const c = document.createElement('canvas')
+      c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale)
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height)
+      c.toBlob(b => done(() => (b ? resolve(b) : reject(new Error('cover failed')))), 'image/jpeg', 0.8)
+    }
+    v.onerror = () => done(() => reject(new Error('cover failed')))
+  })
+}
+
 const linkFor = token => `${window.location.origin}/delivery/${token}`
 
 export default function DeliveryAdmin() {
@@ -233,7 +252,16 @@ function GalleryEditor({ token, onBack }) {
     const master = await uploadMaster(file, converted)
     const sig = await sign('video', name)
     await uploadFile(sig, blob, p => setUp(file.name, { pct: Math.round((master ? 60 : 0) + p * (master ? 40 : 100)), note: null }))
-    return api('POST', { action: 'addItem', token, item: { name: file.name, url: sig.url, reel, master, fps } })
+    const added = await api('POST', { action: 'addItem', token, item: { name: file.name, url: sig.url, reel, master, fps } })
+    if (!meta.reelThumbs?.[added.reel]) { // reels need an image cover; Dario can change it later
+      try {
+        const cover = await videoCover(file)
+        const cs = await sign('prev', `${added.reel}-thumb.jpg`)
+        await uploadFile(cs, cover)
+        await api('POST', { action: 'setReelThumb', token, reel: added.reel, url: cs.url })
+      } catch (e) { console.warn('[delivery] reel cover failed', e) }
+    }
+    return added
   }
 
   async function uploadDoc(file) {

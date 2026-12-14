@@ -65,24 +65,19 @@ function useHashView() {
   return [view, go]
 }
 
+// Reel covers are small JPGs (made at upload). Never a <video>: phones choke on several 4K decoders.
 const ReelThumb = ({ data, reel }) => data.reelThumbs?.[reel.id]
-  ? <img src={data.reelThumbs[reel.id]} alt="" loading="lazy" />
-  : <video src={`${reel.latest.url}#t=1`} preload="metadata" muted playsInline />
+  ? <img src={data.reelThumbs[reel.id]} alt="" loading="lazy" decoding="async" />
+  : <span aria-hidden="true">▶</span>
 
-// Every reel's player is mounted as soon as the page opens (hidden until opened), so the
-// video starts buffering while the client looks around; opening a reel reveals that same,
-// already-loading player instead of creating a fresh one.
+// Only the open reel has a player; nothing video-related loads until a reel is opened.
 function Sections({ token, data, setData }) {
   const reels = reelsOf(data.videos ?? (data.type === 'video' ? data.items : []), data.reelNames)
   const { content, activeReel } = sectionsView({ token, data, setData, reels })
   return (
     <>
       {content}
-      {reels.map(r => (
-        <div key={r.id} hidden={r !== activeReel}>
-          <VideoReview token={token} active={r === activeReel} data={{ ...data, items: r.versions, poster: data.reelThumbs?.[r.id] }} setData={setData} />
-        </div>
-      ))}
+      {activeReel && <VideoReview key={activeReel.id} token={token} data={{ ...data, items: activeReel.versions, poster: data.reelThumbs?.[activeReel.id] }} setData={setData} />}
     </>
   )
 }
