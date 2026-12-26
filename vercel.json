@@ -1,6 +1,7 @@
 {
   "cleanUrls": false,
   "redirects": [
+    { "source": "/index/", "destination": "/index", "permanent": false },
     { "source": "/index.html", "destination": "/", "permanent": true },
     { "source": "/media-kit/index.html", "destination": "/media-kit", "permanent": true },
     { "source": "/media-kit/hotel/index.html", "destination": "/media-kit/hotel", "permanent": true },
