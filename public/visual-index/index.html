@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="theme-color" content="#0d1011">
+<title>Visual Index for Mac — Dario Viegas</title>
+<meta name="description" content="Find footage by what’s in the frame, even with your drives unplugged. Download Visual Index Beta 2 for Apple Silicon Macs.">
+<style>
+@font-face{font-family:Wide;src:url(/fonts/DrukWide-Heavy.otf);font-display:swap}
+@font-face{font-family:Mono;src:url(/fonts/ABC-Diatype-Mono.ttf);font-display:swap}
+*{box-sizing:border-box}
+body{margin:0;background:#0d1011;color:#faf9f6;font:17px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif;--pad:6vw;--orange:#ff6038}
+a{color:inherit;text-underline-offset:4px}
+header,footer,.rail,.row,.brand,.cta,.example{display:flex;align-items:center}
+header,footer,.rail{justify-content:space-between}
+.hero{position:relative;isolation:isolate;min-height:max(750px,100svh);display:flex;flex-direction:column;padding:0 var(--pad);background:#101515}
+.backdrop,.hero:after{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+.backdrop{width:67%;left:auto;object-fit:cover;object-position:center 49%;z-index:-2}
+.hero:after{content:'';background:linear-gradient(90deg,#0b0e0f 0%,#0b0e0f 33%,#0b0e0fd9 41%,transparent 68%),linear-gradient(#030706ad,transparent 25%,transparent 62%,#090c0de6)}
+header{padding:30px 0;border-bottom:1px solid #ffffff35}
+.brand{gap:13px;font:16px Wide;text-decoration:none;letter-spacing:0}
+.small,header>a:last-child,footer{font:12px/1.5 Mono,monospace;text-transform:uppercase;letter-spacing:.06em}
+header>a:last-child{text-decoration:none}
+header>a:last-child:hover{text-decoration:underline}
+.copy{margin:auto 0;padding:60px 0}
+.eyebrow{display:flex;align-items:center;gap:10px}
+.eyebrow:before{content:'';background:var(--orange);width:9px;height:9px;border-radius:50%}
+h1{font:clamp(62px,7.7vw,148px)/.91 Wide,sans-serif;letter-spacing:.002em;margin:26px 0 25px}
+h1 span{color:var(--orange)}
+.copy p{max-width:420px;font-size:clamp(18px,1.45vw,23px);line-height:1.42;color:#e5e6e4;letter-spacing:-.02em;margin:0 0 32px}
+.cta{gap:15px;background:#fff;color:#101112;text-decoration:none;padding:17px 24px;width:fit-content;border-radius:9px;font-weight:600;transition:background .2s}
+.cta:hover{background:#ffb399}
+.meta{color:#c1c7c8;font-size:14px;margin-top:14px}
+.rail{padding-bottom:36px;gap:20px}
+.row{gap:8px}
+button{font:inherit;cursor:pointer;border:none;color:inherit;background:none}
+.row button{width:clamp(70px,7.7vw,136px);aspect-ratio:1.62;padding:0;opacity:.68;border-radius:4px}
+.row img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+.row button[aria-pressed=true],.row button:hover{opacity:1}
+.row button[aria-pressed=true]{outline:2px solid var(--orange);outline-offset:3px}
+.example{gap:12px;font-size:17px;text-shadow:0 1px 8px #000}
+.example div{display:grid;gap:3px}
+.example .small{font-size:10px}
+section{padding:72px var(--pad);display:grid;grid-template-columns:1fr 1fr;gap:7vw;border-top:1px solid #ffffff24}
+h2{font:clamp(26px,3vw,55px)/1.08 Wide;letter-spacing:0;margin:0}
+h3{font-size:22px;letter-spacing:-.03em;margin:0}
+p,li{color:#bfc4c5}
+p{margin:6px 0 28px}
+ol{padding-left:19px;margin-top:0}
+li{margin-bottom:12px;padding-left:6px}
+summary{cursor:pointer;padding:13px 0}
+details{border-top:1px solid #ffffff30}
+code{overflow-wrap:anywhere;font-size:14px}
+footer{padding:26px var(--pad);border-top:1px solid #ffffff24}
+:focus-visible{outline:3px solid #fac06c;outline-offset:4px}
+@media(max-width:800px){
+.hero{min-height:0}
+header{padding:20px 0}
+.brand{font-size:13px}
+header>a:last-child{font-size:10px}
+.backdrop{width:100%;height:52%;object-position:50% 44%}
+.hero:after{background:linear-gradient(#060a0cba,transparent 18%,transparent 28%,#0d1011 52%)}
+.copy{padding:clamp(185px,32vh,340px) 0 30px}
+h1{font-size:clamp(53px,13vw,84px);margin:18px 0}
+.copy p{margin-bottom:22px}
+.rail{align-items:flex-start;flex-direction:column-reverse;gap:15px;padding-bottom:28px}
+.row{width:100%;gap:10px}
+.row button{width:calc((100% - 40px)/5)}
+.example div{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.example{font-size:14px}
+section{grid-template-columns:1fr;gap:28px;padding:40px var(--pad)}
+.meta{font-size:13px}
+footer{font-size:10px}
+}
+</style>
+</head>
+<body>
+<main>
+<div class="hero">
+<img class="backdrop" id="frame" src="/visual-index/0.webp" alt="A hiker in red overlooking icebergs in Greenland" fetchpriority="high">
+<header><a class="brand" href="/">DARIO VIEGAS</a><a href="#install">Install guide ↓</a></header>
+<div class="copy">
+<div class="small eyebrow">Mac app &nbsp; / &nbsp; Beta 02</div>
+<h1>Visual<br>Index<span>.</span></h1>
+<p>Find the shot you remember, even when the drive is unplugged. Search your footage by person, place, color or light.</p>
+<a class="cta" href="https://o6gsnaucqrmbd7qs.public.blob.vercel-storage.com/visual-index/Visual-Index-1.0.0-beta2-arm64-AddrMQP32qeUeBJ1UdSuf5o9Gqmud3.dmg?download=1" rel="nofollow" id="download"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 2v14m-6-6 6 6 6-6M3 15v6h18v-6"/></svg>Download for Mac</a>
+<div class="meta">Apple Silicon · macOS 15+ · 536 MB</div>
+<div class="meta">Unnotarized beta. <a href="#install">Read before opening</a></div>
+</div>
+<div class="rail">
+<div class="row" role="group" aria-label="Browse example shots"></div>
+<div class="example"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><div aria-live="polite"><span class="small">Example search</span><span id="query">“Greenland, person in red”</span></div></div>
+</div>
+</div>
+<section><h2>From drive<br>to delivery.</h2><div>
+<h3>Index your SSDs</h3><p>Connect a drive and choose what to index. Visual Index saves previews and search data on your Mac. Your original footage stays on the drive.</p>
+<h3>Search offline</h3><p>Type or speak a description. Name people from reference frames, then skim the results to check each match.</p>
+<h3>Collect your selects</h3><p>Pick clips across drives. The app tells you which drives to reconnect and can copy your selections into one folder.</p>
+</div></section>
+<section id="install"><h2>Install the beta.</h2><div>
+<ol><li>Use an Apple Silicon Mac (M1 or newer) with macOS 15 or later. Start with 9 GB free. A fresh install takes about 1.4 GB. Previews need additional space, and indexing stops below 6 GiB free.</li>
+<li>Open the downloaded DMG, drag Visual Index Beta into Applications, then eject the disk image.</li>
+<li>Launch from Applications. Apple hasn’t notarized this beta, so macOS may block it. Only proceed if you trust the source. Follow <a href="https://support.apple.com/en-us/102445">Apple’s guidance</a>. Stop if macOS reports damage or malware.</li>
+<li>Allow setup to finish, connect an SSD and choose Check Connected Drives. Keep the app open while indexing or copying.</li></ol>
+<details><summary>Verify the download</summary><p>Compare the file’s SHA-256 checksum with this value.</p><code>7a13315d960a69a8728055081b94e928150dc5acd6fb4b84c42c4440c0bdc788</code></details>
+</div></section>
+</main>
+<footer><span>Visual Index · 1.0.0 Beta 2</span><a href="/">Dario Viegas ↗</a></footer>
+<script>
+const examples=[
+ ['Greenland, person in red','A hiker in red overlooking icebergs in Greenland'],
+ ['Iceberg reflections','An iceberg reflected in calm water'],
+ ['Colombia, misty hills','Tall wax palms in mist on a green hillside'],
+ ['Bird in a coffee tree','A small green bird among red coffee cherries'],
+ ['Black and white, palms','A person walking between palms in black and white']
+]
+const row=document.querySelector('.row')
+examples.forEach(([term,alt],i)=>{
+ const button=document.createElement('button'), image=new Image()
+ image.src='/visual-index/'+i+'.webp'
+ image.alt=''
+ button.append(image)
+ button.setAttribute('aria-label',term)
+ button.setAttribute('aria-pressed',String(i===0))
+ button.onclick=()=>{
+  document.getElementById('frame').src=image.src
+  document.getElementById('frame').alt=alt
+  document.getElementById('query').textContent='“'+term+'”'
+  for(const item of row.children)item.setAttribute('aria-pressed',String(item===button))
+ }
+ row.append(button)
+})
+</script>
+</body></html>

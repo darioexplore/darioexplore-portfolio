@@ -1,9 +1,21 @@
 {
-  "cleanUrls": true,
+  "cleanUrls": false,
+  "redirects": [
+    { "source": "/index.html", "destination": "/", "permanent": true },
+    { "source": "/media-kit/index.html", "destination": "/media-kit", "permanent": true },
+    { "source": "/media-kit/hotel/index.html", "destination": "/media-kit/hotel", "permanent": true },
+    { "source": "/powergrade/index.html", "destination": "/powergrade", "permanent": true }
+  ],
   "rewrites": [
-    { "source": "/((?!api/|assets/).*)", "destination": "/" }
+    { "source": "/index", "destination": "/visual-index/index.html" },
+    { "source": "/media-kit", "destination": "/media-kit/index.html" },
+    { "source": "/media-kit/hotel", "destination": "/media-kit/hotel/index.html" },
+    { "source": "/powergrade", "destination": "/powergrade/index.html" },
+    { "source": "/((?!api/|assets/).*)", "destination": "/index.html" }
   ],
   "headers": [
+    { "source": "/index", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }] },
+    { "source": "/visual-index/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }] },
     { "source": "/delivery/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }
   ]
 }
