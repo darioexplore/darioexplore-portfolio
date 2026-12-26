@@ -67,7 +67,7 @@ h1{font-size:clamp(53px,13vw,84px);margin:18px 0}
 .copy p{margin-bottom:22px}
 .rail{align-items:flex-start;flex-direction:column-reverse;gap:15px;padding-bottom:28px}
 .row{width:100%;gap:10px}
-.row button{width:calc((100% - 40px)/5)}
+.row button{width:min(150px,calc((100% - 20px)/3))}
 .example div{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .example{font-size:14px}
 section{grid-template-columns:1fr;gap:28px;padding:40px var(--pad)}
@@ -113,8 +113,6 @@ const examples=[
  ['Greenland, person in red','A hiker in red overlooking icebergs in Greenland'],
  ['Iceberg reflections','An iceberg reflected in calm water'],
  ['Colombia, misty hills','Tall wax palms in mist on a green hillside'],
- ['Bird in a coffee tree','A small green bird among red coffee cherries'],
- ['Black and white, palms','A person walking between palms in black and white']
 ]
 const row=document.querySelector('.row')
 examples.forEach(([term,alt],i)=>{
